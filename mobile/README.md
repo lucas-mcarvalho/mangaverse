@@ -32,19 +32,6 @@ Para publicar uma versão: aumente `versionCode` e `versionName` em `app/build.g
 `./release.sh "notas da versão"` (precisa do `gh` logado). Gere sempre na mesma máquina: o APK é assinado com a chave de
 debug dela, e o Android recusa atualizar um app com assinatura diferente.
 
-## Conteúdo +18
-
-Extensões de hentai/conteúdo adulto ficam **completamente separadas** do resto do app:
-
-- O **modo +18 vem desligado**. Para ligar: Extensões → ícone de ajustes → "Modo +18", com confirmação de idade.
-- Desligado, as extensões adultas não aparecem na lista, não podem ser instaladas, **não são carregadas** e os títulos
-  delas somem do Início, da pesquisa, do Explorar, da biblioteca e do histórico.
-- Ligado, elas ficam só na aba **+18** das extensões. Os arquivos ficam numa pasta própria (`files/exts-adult`); ao
-  desligar o modo dá para só escondê-las ou apagá-las.
-- Conta como adulta a extensão com aviso **NSFW** no repositório (formato novo do Keiyoushi, onde as fontes comuns com
-  algum título adulto vêm como "MIXED") ou com nome/pacote de conteúdo adulto (hentai, nhentai, doujin, porn…). O selo
-  "nsfw" do formato antigo (`index.min.json`) sozinho não basta, porque marca também fontes comuns.
-
 ## Como as extensões funcionam
 
 - A lista vem do repositório do Keiyoushi (`index.json`); dá para trocar ou adicionar repositórios no formato do Mihon
@@ -68,8 +55,7 @@ Extensões de hentai/conteúdo adulto ficam **completamente separadas** do resto
   Obra completa e Adicionar à biblioteca); abaixo, o último capítulo lido de cada título.
 - **Explorar:** fontes instaladas (filtradas pelos idiomas escolhidos); em cada fonte, Populares, Lançamentos,
   **Categorias** (os gêneros vêm dos filtros da própria extensão) e busca. O ícone no topo abre as **Extensões**.
-- **Extensões:** instalar, atualizar e remover; idiomas, modo +18 e repositórios. As extensões só de conteúdo adulto
-  ficam na aba **+18**, que só existe com o modo +18 ligado.
+- **Extensões:** instalar, atualizar e remover; idiomas e repositórios.
 - **Título:** detalhes, adicionar à biblioteca, continuar, lista de capítulos (segure para selecionar vários: marcar
   lido/não lido, baixar, apagar download) e menu para baixar os próximos 5 ou todos os não lidos.
 - **Downloads:** fila com progresso. Os capítulos baixados abrem sem internet.

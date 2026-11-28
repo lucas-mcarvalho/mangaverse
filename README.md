@@ -343,19 +343,6 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
    fontes habilitadas e vincula as que trazem capítulos legíveis que você ainda não tem. Por padrão a lista mostra
    **uma versão por capítulo** (baixada > legível no idioma preferido > legível em outro idioma > link oficial).
 
-### Conteúdo +18
-
-Fontes e extensões de hentai/conteúdo adulto ficam **completamente separadas** e vêm escondidas:
-
-- O **modo +18 vem desligado**. Para ligar: **Configurações → Conteúdo +18** (pede confirmação de idade; vale na hora).
-- Desligado, as fontes adultas não entram na pesquisa global nem no Explorar, somem da lista de fontes e de extensões,
-  não podem ser instaladas, e os títulos que só existem nelas somem da biblioteca e do Dashboard. As classificações
-  Erótico e Adulto da MangaDex também ficam travadas.
-- Ligado, elas aparecem numa lista própria (**Fontes +18** e aba **+18** das extensões), com selo 18+.
-- Conta como adulta a fonte com aviso **NSFW** no repositório (no formato novo do Keiyoushi, fontes comuns com algum
-  título adulto vêm como `MIXED`, ex.: Mugiwaras, Manga Livre, MangaDex) ou com nome/pacote de conteúdo adulto
-  (hentai, doujin, porn…).
-
 Atalhos do leitor: `←`/`→` navegam (respeitando a direção), `F` tela cheia, `+`/`−`/`0` zoom,
 `N`/`P` próximo/anterior capítulo, `Esc` volta. No celular: deslize para os lados ou toque nas
 laterais; toque no centro para mostrar/ocultar os controles.
