@@ -16,6 +16,15 @@ class Nav(val controller: NavHostController) {
     fun downloads() = controller.navigate("downloads")
     fun webView(url: String, sourceId: Long) = controller.navigate("web/$sourceId?url=${Uri.encode(url)}")
     fun back() = controller.popBackStack()
+
+    /** Pedido para a tela inicial mostrar uma aba (ex.: "LIBRARY", vindo de uma notificação). */
+    val tabRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** Volta para a tela inicial na aba [tab]. */
+    fun homeTab(tab: String) {
+        controller.popBackStack("home", inclusive = false)
+        tabRequest.value = tab
+    }
 }
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav não fornecida") }

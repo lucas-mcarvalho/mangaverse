@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ícone das notificações: o livro aberto do logo, em uma cor só (o Android pinta) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M22,10 C17,7 10,6 4,7 L4,39 C10,38 17,39 22,42 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M26,10 C31,7 38,6 44,7 L44,39 C38,38 31,39 26,42 Z" />
+</vector>

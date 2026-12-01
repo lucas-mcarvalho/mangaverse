@@ -1,10 +1,19 @@
 package com.mangaverse.mobile
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.navigation.NavType
@@ -27,15 +36,24 @@ import com.mangaverse.mobile.ui.Nav
 import com.mangaverse.mobile.ui.SourceScreen
 import com.mangaverse.mobile.ui.WebViewScreen
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     /** Teclas de volume repassadas ao leitor (virar página). */
     val volumeKeys = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     var volumePaging = false
 
+    /** Intent de uma notificação ainda não tratada (abrir um título, a biblioteca ou a atualização). */
+    private val pendingOpen = MutableStateFlow<Intent?>(null)
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) pendingOpen.value = intent
+        askNotificationPermission()
         setContent {
             MangaTheme {
                 val controller = rememberNavController()
@@ -73,9 +91,40 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     UpdatePrompt()
+                    val open by pendingOpen.collectAsState()
+                    LaunchedEffect(open) {
+                        val i = open ?: return@LaunchedEffect
+                        pendingOpen.value = null
+                        handleOpen(i, nav)
+                    }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pendingOpen.value = intent
+    }
+
+    private fun handleOpen(intent: Intent, nav: Nav) {
+        when {
+            intent.hasExtra(EXTRA_MANGA) -> {
+                nav.homeTab("LIBRARY")
+                nav.manga(intent.getLongExtra(EXTRA_MANGA, -1))
+            }
+            intent.hasExtra(EXTRA_LIBRARY) -> nav.homeTab("LIBRARY")
+            // procura de novo para a janela "Nova versão" aparecer (o app pode ter sido aberto do zero)
+            intent.hasExtra(EXTRA_UPDATE) -> app.scope.launch { app.updater.check(manual = true) }
+        }
+    }
+
+    /** Android 13+: pede uma vez a permissão de notificações (capítulos novos e versão nova do app). */
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || app.notifications.askedPermission) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        app.notifications.askedPermission = true
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -84,5 +133,11 @@ class MainActivity : ComponentActivity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    companion object {
+        const val EXTRA_MANGA = "open_manga"
+        const val EXTRA_LIBRARY = "open_library"
+        const val EXTRA_UPDATE = "open_update"
     }
 }

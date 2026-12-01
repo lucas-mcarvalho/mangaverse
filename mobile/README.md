@@ -28,6 +28,17 @@ da tag (ex.: `mobile-v2.3`) com a instalada.
   instalação. A partir do Android 12, depois que o próprio app instalou uma versão, as seguintes podem entrar sem
   pergunta.
 
+## Notificações
+
+Uma verificação em segundo plano (WorkManager, só com internet, a cada 3/6/12/24 h, padrão 6 h) roda mesmo com o app
+fechado e avisa:
+
+- **Capítulos novos** dos títulos da biblioteca: uma notificação por título, com a capa. Tocar abre o título.
+- **Versão nova do app**: uma vez por versão. Tocar abre o app com a janela de atualização.
+
+No Android 13+ o app pede a permissão de notificações na primeira abertura. Os avisos e o intervalo ficam em
+**Início → ⚙ Ajustes → Notificações**.
+
 Para publicar uma versão: aumente `versionCode` e `versionName` em `app/build.gradle.kts` e rode
 `./release.sh "notas da versão"` (precisa do `gh` logado). Gere sempre na mesma máquina: o APK é assinado com a chave de
 debug dela, e o Android recusa atualizar um app com assinatura diferente.
