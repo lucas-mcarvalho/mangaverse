@@ -58,6 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mangaverse.mobile.App
 import com.mangaverse.mobile.app
 import com.mangaverse.mobile.ext.ExtensionManager
@@ -71,7 +74,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -94,59 +96,33 @@ fun SourceScreen(sourceId: Long, initialListing: Listing = Listing.POPULAR, init
     var listing by rememberSaveable { mutableStateOf(if (initialGenre >= 0) Listing.GENRE else initialListing) }
     var query by rememberSaveable { mutableStateOf("") }
     var genreIndex by rememberSaveable { mutableStateOf(initialGenre) }
-    var genreName by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedGenreName by rememberSaveable { mutableStateOf<String?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var genresOpen by remember { mutableStateOf(false) }
 
-    val items = remember(listing, query, genreIndex) { mutableStateListOf<SManga>() }
-    var page by remember(listing, query, genreIndex) { mutableStateOf(0) }
-    var hasNext by remember(listing, query, genreIndex) { mutableStateOf(true) }
-    var loading by remember(listing, query, genreIndex) { mutableStateOf(false) }
-    var error by remember(listing, query, genreIndex) { mutableStateOf<String?>(null) }
-    var job by remember { mutableStateOf<Job?>(null) }
+    // a listagem fica no ViewModel: abrir um título e voltar não carrega tudo de novo
+    val model: SourceListModel = viewModel { SourceListModel() }
+    val items = model.items
+    val loading = model.loading
+    val hasNext = model.hasNext
+    val error = model.error
+    val genreName = model.genreName ?: savedGenreName
     val genres = rememberLoad(sourceId) { source?.let { withContext(Dispatchers.IO) { Genres.of(it) } }.orEmpty() }
 
     fun loadMore() {
-        val s = source ?: return
-        if (loading || !hasNext) return
-        loading = true
-        error = null
-        val next = page + 1
-        job = scope.launch {
-            try {
-                val result: MangasPage = withContext(Dispatchers.IO) {
-                    when (listing) {
-                        Listing.POPULAR -> s.getPopularManga(next)
-                        Listing.LATEST -> s.getLatestUpdates(next)
-                        Listing.SEARCH -> s.getSearchManga(next, query, s.getFilterList())
-                        Listing.GENRE -> {
-                            val (genre, filters) = Genres.filtersFor(s, genreIndex) ?: throw IllegalStateException("Esta fonte não tem essa categoria")
-                            genreName = genre.name
-                            s.getSearchManga(next, "", filters)
-                        }
-                    }
-                }
-                val known = items.map { it.url }.toHashSet()
-                items += result.mangas.filter { known.add(it.url) }
-                page = next
-                hasNext = result.hasNextPage && result.mangas.isNotEmpty()
-            } catch (e: Throwable) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                error = e.friendly()
-            } finally {
-                loading = false
-            }
-        }
+        model.loadMore(source ?: return, SourceListModel.Key(listing, query, genreIndex))
     }
 
     fun show(l: Listing, genre: Genre? = null) {
-        job?.cancel()
-        if (genre != null) { genreIndex = genre.index; genreName = genre.name }
+        if (genre != null) { genreIndex = genre.index; savedGenreName = genre.name; model.genreName = genre.name }
         listing = l
     }
 
     val grid = rememberLazyGridState()
-    LaunchedEffect(listing, query, genreIndex) { loadMore() }
+    LaunchedEffect(listing, query, genreIndex) {
+        // só carrega a primeira página se ainda não houver nada desta listagem (na volta de um título já tem)
+        if (model.select(SourceListModel.Key(listing, query, genreIndex))) loadMore()
+    }
     LaunchedEffect(grid, listing, query, genreIndex) {
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (last >= items.size - 6) loadMore()
@@ -163,7 +139,7 @@ fun SourceScreen(sourceId: Long, initialListing: Listing = Listing.POPULAR, init
                         text, { text = it }, singleLine = true, placeholder = { Text("Pesquisar em ${source?.name ?: "fonte"}") },
                         trailingIcon = { if (text.isNotEmpty()) IconButton({ text = "" }) { Icon(Icons.Default.Close, "Limpar") } },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { if (text.isNotBlank()) { job?.cancel(); query = text.trim(); listing = Listing.SEARCH } }),
+                        keyboardActions = KeyboardActions(onSearch = { if (text.isNotBlank()) { query = text.trim(); listing = Listing.SEARCH } }),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -196,7 +172,7 @@ fun SourceScreen(sourceId: Long, initialListing: Listing = Listing.POPULAR, init
             }
         }
         if (items.isEmpty() && error != null) {
-            ErrorBox(error!!, onRetry = ::loadMore)
+            ErrorBox(error, onRetry = ::loadMore)
             ErrorExtra(source)
             return@Column
         }
@@ -237,6 +213,73 @@ fun SourceScreen(sourceId: Long, initialListing: Listing = Listing.POPULAR, init
     }
 }
 
+/** Títulos de uma listagem da fonte (populares, recentes, busca ou categoria), página a página. */
+internal class SourceListModel : ViewModel() {
+    data class Key(val listing: Listing, val query: String, val genre: Int)
+
+    val items = mutableStateListOf<SManga>()
+    var hasNext by mutableStateOf(true)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var genreName by mutableStateOf<String?>(null)
+    private var page = 0
+    private var key: Key? = null
+    private var generation = 0
+    private var job: Job? = null
+
+    /** Troca para a listagem [k]. Devolve `true` se ela precisa carregar a primeira página. */
+    fun select(k: Key): Boolean {
+        if (k == key) return items.isEmpty() && !loading && hasNext && error == null
+        key = k
+        generation++
+        job?.cancel()
+        items.clear()
+        page = 0
+        hasNext = true
+        loading = false
+        error = null
+        return true
+    }
+
+    fun loadMore(s: CatalogueSource, k: Key) {
+        if (k != key) select(k)
+        if (loading || !hasNext) return
+        loading = true
+        error = null
+        val next = page + 1
+        val gen = generation
+        job = viewModelScope.launch {
+            try {
+                val result: MangasPage = withContext(Dispatchers.IO) {
+                    when (k.listing) {
+                        Listing.POPULAR -> s.getPopularManga(next)
+                        Listing.LATEST -> s.getLatestUpdates(next)
+                        Listing.SEARCH -> s.getSearchManga(next, k.query, s.getFilterList())
+                        Listing.GENRE -> {
+                            val (genre, filters) = Genres.filtersFor(s, k.genre) ?: throw IllegalStateException("Esta fonte não tem essa categoria")
+                            withContext(Dispatchers.Main) { if (gen == generation) genreName = genre.name }
+                            s.getSearchManga(next, "", filters)
+                        }
+                    }
+                }
+                if (gen != generation) return@launch
+                val known = items.map { it.url }.toHashSet()
+                items += result.mangas.filter { known.add(it.url) }
+                page = next
+                hasNext = result.hasNextPage && result.mangas.isNotEmpty()
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (gen == generation) error = e.friendly()
+            } finally {
+                if (gen == generation) loading = false
+            }
+        }
+    }
+}
+
 /** Lista de categorias de uma fonte para escolher uma. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -273,10 +316,47 @@ private fun ErrorExtra(source: CatalogueSource) {
     }
 }
 
-private sealed interface SearchState {
+internal sealed interface SearchState {
     data object Loading : SearchState
     data class Done(val mangas: List<SManga>) : SearchState
     data class Failed(val message: String) : SearchState
+}
+
+/**
+ * Resultados da pesquisa global. Fica guardado enquanto a tela está na pilha de navegação: abrir um título e voltar
+ * mostra os mesmos resultados, sem pesquisar de novo em todas as fontes.
+ */
+internal class GlobalSearchModel : ViewModel() {
+    val results = mutableStateMapOf<Long, SearchState>()
+    private var key: Pair<String, List<Long>>? = null
+    private var job: Job? = null
+
+    /** Pesquisa [query] em [sources]; não faz nada se for a mesma pesquisa que já está na tela. */
+    fun search(query: String, sources: List<CatalogueSource>) {
+        val k = query to sources.map { it.id }
+        if (k == key) return
+        key = k
+        job?.cancel()
+        results.clear()
+        if (query.isBlank()) return
+        sources.forEach { results[it.id] = SearchState.Loading }
+        job = viewModelScope.launch {
+            val gate = Semaphore(5)
+            sources.map { s ->
+                async(Dispatchers.IO) {
+                    gate.withPermit {
+                        val r = try {
+                            SearchState.Done(withTimeout(45_000) { s.getSearchManga(1, query, s.getFilterList()) }.mangas)
+                        } catch (e: Throwable) {
+                            if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                            SearchState.Failed(if (e is kotlinx.coroutines.TimeoutCancellationException) "demorou demais" else e.friendly())
+                        }
+                        withContext(Dispatchers.Main) { results[s.id] = r }
+                    }
+                }
+            }.awaitAll()
+        }
+    }
 }
 
 /**
@@ -298,7 +378,8 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
     val allSources = remember(installed, settings) { app.extensions.visibleSources() }
     var chosen by remember { mutableStateOf(searchPrefs.selected) }
     val sources = remember(allSources, chosen) { searchSources(allSources, chosen) }
-    val results = remember(query, sources) { mutableStateMapOf<Long, SearchState>() }
+    val model: GlobalSearchModel = viewModel(key = "global-search") { GlobalSearchModel() }
+    val results = model.results
     var recent by remember { mutableStateOf(catalogPrefs.recentSearches) }
 
     fun submit(q: String) {
@@ -312,25 +393,7 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
 
     LaunchedEffect(Unit) { if (initial.isNotBlank()) { catalogPrefs.addRecentSearch(initial); recent = catalogPrefs.recentSearches } }
 
-    LaunchedEffect(query, sources) {
-        if (query.isBlank()) return@LaunchedEffect
-        sources.forEach { results[it.id] = SearchState.Loading }
-        val gate = Semaphore(5)
-        coroutineScope {
-            sources.map { s ->
-                async(Dispatchers.IO) {
-                    gate.withPermit {
-                        results[s.id] = try {
-                            SearchState.Done(withTimeout(45_000) { s.getSearchManga(1, query, s.getFilterList()) }.mangas)
-                        } catch (e: Throwable) {
-                            if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-                            SearchState.Failed(if (e is kotlinx.coroutines.TimeoutCancellationException) "demorou demais" else e.friendly())
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
-    }
+    LaunchedEffect(query, sources) { model.search(query, sources) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
