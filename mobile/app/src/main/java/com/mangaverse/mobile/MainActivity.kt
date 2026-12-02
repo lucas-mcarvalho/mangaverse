@@ -28,6 +28,8 @@ import com.mangaverse.mobile.ui.Listing
 import com.mangaverse.mobile.ui.SettingsScreen
 import com.mangaverse.mobile.ui.UpdatePrompt
 import com.mangaverse.mobile.ui.GlobalSearchScreen
+import com.mangaverse.mobile.ui.GuidePrefs
+import com.mangaverse.mobile.ui.GuideScreen
 import com.mangaverse.mobile.ui.HomeScreen
 import com.mangaverse.mobile.ui.LocalNav
 import com.mangaverse.mobile.ui.MangaScreen
@@ -77,6 +79,12 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("extensions") { ExtensionsTab(onBack = { controller.popBackStack() }) }
                         composable("settings") { SettingsScreen() }
+                        composable("guide") {
+                            GuideScreen(onDone = {
+                                GuidePrefs.markSeen(this@MainActivity)
+                                controller.popBackStack()
+                            })
+                        }
                         composable("search/{q}", listOf(navArgument("q") { type = NavType.StringType })) { GlobalSearchScreen(it.arguments!!.getString("q").orEmpty()) }
                         composable("downloads") { DownloadsScreen() }
                         composable("web/{source}?url={url}", listOf(long("source"), navArgument("url") { type = NavType.StringType; defaultValue = "" })) {
@@ -91,6 +99,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     UpdatePrompt()
+                    // primeira abertura: mostra o guia do app (fica também em Ajustes → Guia do app)
+                    LaunchedEffect(Unit) {
+                        if (savedInstanceState == null && !GuidePrefs.seen(this@MainActivity)) nav.guide()
+                    }
                     val open by pendingOpen.collectAsState()
                     LaunchedEffect(open) {
                         val i = open ?: return@LaunchedEffect

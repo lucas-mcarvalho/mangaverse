@@ -18,9 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,29 +42,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mangaverse.mobile.app
 import com.mangaverse.mobile.data.CoverModel
-
-val Canvas = Color(0xFF0B0B10)
-val Surface1 = Color(0xFF101018)
-val Surface2 = Color(0xFF1E1E2B)
-val Line = Color(0xFF2A2A3B)
-val Accent = Color(0xFF7C3AED)
-val AccentLight = Color(0xFFA78BFA)
-val Pink = Color(0xFFF472B6)
-val Muted = Color(0xFFA1A1AA)
-
-@Composable
-fun MangaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent, onPrimary = Color.White, secondary = Pink, background = Canvas, surface = Surface1,
-            surfaceVariant = Surface2, onSurface = Color(0xFFE4E4E7), onSurfaceVariant = Muted, outline = Line,
-            surfaceContainer = Surface1, surfaceContainerHigh = Surface2, surfaceContainerHighest = Surface2,
-        ),
-    ) {
-        // fundo e cor de texto padrão para telas que não usam Scaffold
-        androidx.compose.material3.Surface(color = Canvas, contentColor = Color(0xFFE4E4E7), content = content)
-    }
-}
 
 /** Estado de uma carga assíncrona com "tentar de novo". */
 class Load<T> {

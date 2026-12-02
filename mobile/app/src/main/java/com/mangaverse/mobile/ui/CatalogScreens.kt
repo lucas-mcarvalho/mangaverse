@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
@@ -158,6 +159,7 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
             },
             actions = {
                 IconButton(openSearch) { Icon(Icons.Default.Search, "Pesquisar") }
+                IconButton({ nav.guide() }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Guia do app") }
                 IconButton({ nav.settings() }) { Icon(Icons.Default.Settings, "Ajustes e atualizações") }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas),

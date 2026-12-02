@@ -69,7 +69,34 @@ debug dela, e o Android recusa atualizar um app com assinatura diferente.
 - **Extensões:** instalar, atualizar e remover; idiomas e repositórios.
 - **Título:** detalhes, adicionar à biblioteca, continuar, lista de capítulos (segure para selecionar vários: marcar
   lido/não lido, baixar, apagar download) e menu para baixar os próximos 5 ou todos os não lidos.
+  - **Capa:** toque nela para ver em tela cheia (pinça ou toque duplo para zoom; toque ou "voltar" fecha).
+  - **Busca de capítulo:** digite o número no campo acima da lista. O número exato vem primeiro, depois os que começam
+    com ele ("10" acha 10, 100–109, 1000…) e os que têm o texto no nome. Aceita decimais (ex.: 134.5).
 - **Downloads:** fila com progresso. Os capítulos baixados abrem sem internet.
+
+## Guia do app
+
+Na primeira abertura aparece um guia de 8 telas, com desenhos do app que destacam onde tocar: instalar as fontes,
+Início, Pesquisar, página do título, leitor, Biblioteca/Histórico e a escolha da cor do tema. Para ver de novo: ícone
+**?** no topo do Início, ou **⚙ Ajustes → Guia do app**.
+
+<p>
+  <img src="docs/screenshots/guia-extensoes.jpg" width="220" alt="Guia: instalar as fontes">
+  <img src="docs/screenshots/guia-titulo.jpg" width="220" alt="Guia: página do título">
+  <img src="docs/screenshots/busca-capitulo.jpg" width="220" alt="Busca de capítulo pelo número">
+</p>
+
+## Aparência
+
+Em **⚙ Ajustes → Aparência**:
+
+- **Cor do tema:** roxo (padrão), azul, ciano, verde, âmbar, laranja, vermelho ou rosa. Muda botões, abas, barras de
+  progresso e destaques do app inteiro na hora.
+- **Fundo:** escuro (padrão), preto (AMOLED) ou azul-noite.
+
+A escolha fica salva no aparelho. A cor também pode ser escolhida na última tela do guia.
+
+<img src="docs/screenshots/aparencia.jpg" width="220" alt="Ajustes → Aparência">
 
 ## Leitor
 

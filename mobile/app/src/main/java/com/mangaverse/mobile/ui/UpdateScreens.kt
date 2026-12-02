@@ -8,6 +8,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -164,7 +167,20 @@ fun SettingsScreen() {
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas),
         )
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Atualizações do app", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            AppearanceSettings()
+
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { nav.guide() }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, null, tint = AccentLight)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("Guia do app", fontWeight = FontWeight.SemiBold)
+                    Text("Como instalar fontes, pesquisar, ler, baixar e usar a biblioteca.", color = Muted, fontSize = 12.sp)
+                }
+            }
+
+            Text("Atualizações do app", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
                 Text("MangaVerse ${updater.currentVersion}", fontWeight = FontWeight.SemiBold)
                 val status = when (val s = state) {
@@ -211,6 +227,32 @@ fun SettingsScreen() {
                         "Extensões de hentai/conteúdo adulto ficam separadas e só funcionam com o modo ligado. Muda em Extensões → ícone de ajustes.",
                         color = Muted, fontSize = 12.sp,
                     )
+                }
+            }
+        }
+    }
+}
+
+/** Cor de destaque e tom do fundo; mudam o app inteiro na hora. */
+@Composable
+private fun AppearanceSettings() {
+    Text("Aparência", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
+        Text("Cor do tema", fontWeight = FontWeight.SemiBold)
+        Text("Botões, abas, barras de progresso e destaques.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
+        AccentSwatches(Modifier.fillMaxWidth())
+        Text("Fundo", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BackgroundTone.entries.forEach { b ->
+                val selected = AppTheme.background == b
+                // amostra do fundo: o tom da tela com um "cartão" por cima
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(b.canvas)
+                        .border(2.dp, if (selected) AccentLight else b.line, RoundedCornerShape(10.dp))
+                        .clickable { AppTheme.updateBackground(b) }.padding(8.dp),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp)).background(b.surface2))
+                    Text(b.label, fontSize = 12.sp, maxLines = 1, color = if (selected) Color.White else Muted, modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }
