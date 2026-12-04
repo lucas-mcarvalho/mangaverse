@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +92,11 @@ fun HomeScreen() {
     val app = LocalContext.current.app
     val nav = LocalNav.current
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    val tabState = rememberSaveableStateHolder()
+    val tabRequest by nav.tabRequest.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(tabRequest) {
+        tabRequest?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let { tab = it }; nav.tabRequest.value = null }
+    }
     val installed by app.extensions.installed.collectAsState()
     val available by app.extensions.available.collectAsState()
     val updates = remember(installed, available) { app.extensions.updatesCount() }
@@ -122,12 +128,15 @@ fun HomeScreen() {
         },
     ) { pad ->
         Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
-            when (tab) {
-                Tab.HOME -> CatalogHomeTab(openSearch = { tab = Tab.SEARCH }, goToExtensions = { nav.extensions() })
-                Tab.SEARCH -> GlobalSearchScreen("", inTab = true, goToExtensions = { nav.extensions() })
-                Tab.LIBRARY -> LibraryTab(queue.size)
-                Tab.HISTORY -> HistoryTab()
-                Tab.BROWSE -> BrowseTab(updates)
+            // cada aba guarda o próprio estado (texto da pesquisa, rolagem…) ao trocar de aba
+            tabState.SaveableStateProvider(tab.name) {
+                when (tab) {
+                    Tab.HOME -> CatalogHomeTab(openSearch = { tab = Tab.SEARCH }, goToExtensions = { nav.extensions() })
+                    Tab.SEARCH -> GlobalSearchScreen("", inTab = true, goToExtensions = { nav.extensions() })
+                    Tab.LIBRARY -> LibraryTab(queue.size)
+                    Tab.HISTORY -> HistoryTab()
+                    Tab.BROWSE -> BrowseTab(updates)
+                }
             }
         }
     }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.mangaverse.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.3"
+        versionCode = 8
+        versionName = "2.5.1"
         // Releases do GitHub onde o app procura as próprias atualizações (o APK vai como anexo da release)
         buildConfigField("String", "UPDATE_REPO", "\"lucas-mcarvalho/mangaverse\"")
     }
@@ -61,6 +61,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.navigation:navigation-compose:2.10.2")
+    // verificação periódica de capítulos novos e de versão nova do app, com o app fechado
+    implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
 

@@ -11,11 +11,21 @@ class Nav(val controller: NavHostController) {
         controller.navigate("source/$id?listing=${listing.name}&genre=$genre")
     fun extensions() = controller.navigate("extensions")
     fun settings() = controller.navigate("settings")
+    fun guide() = controller.navigate("guide")
     fun search(query: String) = controller.navigate("search/${Uri.encode(query)}")
     fun read(chapterId: Long) = controller.navigate("read/$chapterId")
     fun downloads() = controller.navigate("downloads")
     fun webView(url: String, sourceId: Long) = controller.navigate("web/$sourceId?url=${Uri.encode(url)}")
     fun back() = controller.popBackStack()
+
+    /** Pedido para a tela inicial mostrar uma aba (ex.: "LIBRARY", vindo de uma notificação). */
+    val tabRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** Volta para a tela inicial na aba [tab]. */
+    fun homeTab(tab: String) {
+        controller.popBackStack("home", inclusive = false)
+        tabRequest.value = tab
+    }
 }
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav não fornecida") }
