@@ -56,7 +56,7 @@ Todas as fases planejadas foram implementadas e verificadas contra serviços rea
 | 3 — Pesquisa | ✅ Concluída | Pesquisa global paralela, agregação, deduplicação, prioridade pt-BR, filtros por tipo, página de detalhes |
 | 4 — Biblioteca | ✅ Concluída | Adicionar/remover, status de leitura, favoritos, categorias, importação de arquivos locais |
 | 5 — Downloads | ✅ Concluída | Fila persistente, concorrência configurável, pausa/retomada, cancelamento, retry, verificação de integridade, CBZ com `ComicInfo.xml` |
-| 6 — Leitor | ✅ Concluída | Vertical, página única, página dupla, RTL, zoom, tela cheia, teclado, toque, progresso automático |
+| 6 — Leitor | ✅ Concluída | Rolagem contínua, esq./dir., dir./esq. e páginas na vertical (como no app), página dupla, zoom, lista de capítulos, tela cheia, teclado, toque, progresso automático |
 | 7 — Automação | ✅ Concluída | Monitoramento agendado, notificações, download automático opcional |
 | 8 — Refinamento | ✅ Concluída | Interface responsiva, estados de carregamento/erro, testes, documentação |
 
@@ -353,9 +353,25 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
    fontes habilitadas e vincula as que trazem capítulos legíveis que você ainda não tem. Por padrão a lista mostra
    **uma versão por capítulo** (baixada > legível no idioma preferido > legível em outro idioma > link oficial).
 
-Atalhos do leitor: `←`/`→` navegam (respeitando a direção), `F` tela cheia, `+`/`−`/`0` zoom,
-`N`/`P` próximo/anterior capítulo, `Esc` volta. No celular: deslize para os lados ou toque nas
-laterais; toque no centro para mostrar/ocultar os controles.
+**Leitor** (igual ao do app Android):
+
+- Modos **rolagem contínua** (webtoon), **esquerda → direita**, **direita → esquerda** e **páginas na vertical**, no
+  botão de modo da barra de cima. O modo fica salvo por título; nos ajustes dá para fixar o modo dos títulos novos. No
+  automático, o modo vem do tipo (manhwa na rolagem contínua, HQ da esquerda para a direita, mangá da direita para a
+  esquerda) e tiras longas passam sozinhas para a rolagem contínua.
+- As páginas deslizam ao virar: arraste, toque/clique nas bordas ou use o teclado.
+- **Zoom**: roda do mouse sobre a página (nos modos paginados) ou sobre a lupa da barra de cima, `Ctrl` + roda, pinça,
+  toque/clique duplo ou `+`/`−`/`0`. Com zoom, arraste para mover a página.
+- Barra de baixo com a página atual, controle de página, capítulo anterior/próximo e a **lista de capítulos** (também
+  na tecla `C`), que mostra o que já foi lido e onde você parou.
+- Os controles ficam **sempre visíveis**; o botão de olho na barra de cima faz com que sumam sozinhos (mexer o mouse ou
+  tocar no centro mostra de novo).
+- Ajustes: fundo preto/cinza/branco, duas páginas lado a lado, página cabendo na tela ou ocupando a largura, largura
+  da rolagem contínua, espaço entre páginas, toques nas bordas, tela ligada e número da página.
+- Pré-carrega as próximas páginas e o começo do próximo capítulo; ao terminar, o capítulo é marcado como lido.
+
+Atalhos: `←`/`→` navegam (respeitando a direção), `Espaço`/`PgDn` avançam, `F` tela cheia, `+`/`−`/`0` zoom,
+`C` capítulos, `N`/`P` próximo/anterior capítulo, `Esc` volta.
 
 ### Comunidades de HQs em PT-BR
 
