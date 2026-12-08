@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Compass, Download, Home, Library, LogOut, Menu, Puzzle, Search, Settings, X } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { api } from '../api/client'
 import type { DownloadSummary, NotificationView } from '../api/types'
 import { useAuth } from '../hooks/useAuth'
-import { cx, timeAgo } from '../lib/format'
+import { lastChapterNotified, loadNotifyPrefs, setLastChapterNotified, showNotification } from '../lib/browserNotifications'
+import { cx, imageUrl, timeAgo } from '../lib/format'
+import { AppUpdateBanner } from './AppUpdateBanner'
 import { Cover } from './ui'
 
 const nav = [
@@ -54,6 +56,7 @@ export function Layout() {
       </aside>
       {open && <div className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setOpen(false)} />}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
+        <AppUpdateBanner />
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-ink-700/60 bg-ink-900/80 px-4 backdrop-blur-md sm:px-6">
           <button className="btn-ghost p-2 lg:hidden" onClick={() => setOpen(true)} aria-label="Menu"><Menu className="h-5 w-5" /></button>
           <QuickSearch />
@@ -86,11 +89,16 @@ function Notifications() {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const { data } = useQuery({
     queryKey: ['notifications'],
     queryFn: async () => (await api.get<{ unseen: number; items: NotificationView[] }>('/notifications', { params: { limit: 30 } })).data,
     refetchInterval: 60_000,
+    // continua consultando com a aba em segundo plano, para a notificação do sistema chegar
+    refetchIntervalInBackground: true,
   })
+  const openContent = useCallback((contentId: string) => navigate(`/conteudo/${contentId}`), [navigate])
+  useChapterNotifications(data?.items, openContent)
   const markSeen = useMutation({
     mutationFn: () => api.post('/notifications/seen'),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
@@ -131,6 +139,34 @@ function Notifications() {
       )}
     </div>
   )
+}
+
+/** Notificação do sistema (navegador) para capítulos novos que chegaram desde a última vez. */
+function useChapterNotifications(items: NotificationView[] | undefined, open: (contentId: string) => void) {
+  useEffect(() => {
+    if (!items?.length) return
+    const last = lastChapterNotified()
+    const newest = items.reduce((max, n) => (n.createdAt > max ? n.createdAt : max), items[0].createdAt)
+    if (last == null) { setLastChapterNotified(newest); return }
+    const fresh = items.filter((n) => n.type === 'NEW_CHAPTER' && !n.seen && n.createdAt > last)
+    if (newest > last) setLastChapterNotified(newest)
+    if (!fresh.length || !loadNotifyPrefs().chapters) return
+    // um aviso por título; muitos títulos de uma vez viram um resumo só
+    const byContent = new Map<string, NotificationView[]>()
+    fresh.forEach((n) => byContent.set(n.contentId, [...(byContent.get(n.contentId) ?? []), n]))
+    if (byContent.size > 3) {
+      showNotification(`${fresh.length} capítulo(s) novo(s)`, {
+        body: [...byContent.values()].map((l) => l[0].contentTitle).join(', '), tag: 'mangaverse-chapters', onClick: () => open([...byContent.keys()][0]),
+      })
+      return
+    }
+    byContent.forEach((list, contentId) => {
+      showNotification(list[0].contentTitle, {
+        body: list.length === 1 ? list[0].message : `${list.length} capítulos novos · ${list[0].message}`,
+        icon: imageUrl(list[0].coverUrl) ?? undefined, tag: `mangaverse-content-${contentId}`, onClick: () => open(contentId),
+      })
+    })
+  }, [items, open])
 }
 
 function UserBox() {

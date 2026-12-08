@@ -323,8 +323,12 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
    Em cada fonte dá para definir o **tipo** (Automático, Mangá, Manhwa, Manhua ou HQ). Extensões de HQ conhecidas,
    como o HQ Now!, já entram como HQ: os títulos aparecem no filtro "HQ", usam "Edição" e são baixados em `HQs/`.
 3. **Pesquisa global**: digite, por exemplo, *Solo Leveling* ou *Batman Absolute*. Cada resultado mostra
-   de quais fontes veio; resultados com tradução pt-BR aparecem primeiro. No seletor **Fonte**, escolha
-   uma fonte habilitada para pesquisar apenas nela; também há um atalho de pesquisa na lista de fontes instaladas.
+   de quais fontes veio; resultados com tradução pt-BR aparecem primeiro. Em **Fontes: todas** escolha em quais
+   fontes pesquisar (atalhos *Todas*, *Sem +18*, *Só +18* e *Só PT-BR*; a escolha fica salva no navegador). Com o
+   modo +18 ligado, o filtro **Tudo / Sem +18 / Só +18** fica ao lado da busca e as fontes e resultados adultos ganham
+   o selo 18+. Também há um atalho para pesquisar numa fonte só na lista de fontes instaladas. Abrir um resultado e
+   voltar mostra os mesmos resultados, na mesma rolagem, sem consultar as fontes de novo (por 30 minutos); as
+   pesquisas recentes aparecem com a busca vazia.
    A seleção é aplicada antes do limite de fontes do Suwayomi, permitindo consultar uma fonte que ficaria
    de fora da pesquisa global por prioridade. Para Read Comics Online e ComicHubFree, procure as extensões
    no idioma **Inglês**, instale/atualize e confira se a fonte está habilitada e com o tipo **HQ**.
@@ -336,10 +340,16 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
 6. Na página do título: **Ler**, baixar capítulos individuais, por seleção, por volume ou *Baixar faltantes*.
 7. Ative **Monitorar novas edições** e, se quiser, **Baixar automaticamente** (exige também a opção
    global em Configurações).
-8. Já tem arquivos? **Minha Biblioteca → Importar arquivos locais** e escolha a pasta.
-9. Na lista de capítulos, use a **busca** (número como `105` ou `cap 105`, ou parte do título/grupo) e alterne entre
+8. **Notificações**: além do sino no topo, o navegador pode avisar de capítulos novos dos títulos monitorados e de
+   versão nova do MangaVerse (quando o servidor é atualizado aparece também uma faixa com *Recarregar*). Ligue em
+   **Configurações → Notificações do navegador**. Funciona com uma aba aberta, mesmo minimizada, e o navegador só
+   permite notificações em HTTPS ou em `localhost`.
+9. **Configurações → Aparência**: 8 cores de destaque e 3 tons de fundo (escuro, AMOLED, azul-noite), as mesmas do
+   app Android. Na página do título, clique na capa para vê-la em tela cheia com zoom.
+10. Já tem arquivos? **Minha Biblioteca → Importar arquivos locais** e escolha a pasta.
+11. Na lista de capítulos, use a **busca** (número como `105` ou `cap 105`, ou parte do título/grupo) e alterne entre
    **mais antigos** e **mais recentes primeiro** — a ordem escolhida é lembrada.
-10. Faltando capítulos? Na página do título, **Encontrar mais fontes** procura a mesma obra nas outras
+12. Faltando capítulos? Na página do título, **Encontrar mais fontes** procura a mesma obra nas outras
    fontes habilitadas e vincula as que trazem capítulos legíveis que você ainda não tem. Por padrão a lista mostra
    **uma versão por capítulo** (baixada > legível no idioma preferido > legível em outro idioma > link oficial).
 

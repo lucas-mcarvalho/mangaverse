@@ -40,16 +40,16 @@ body {
 }
 
 ::selection {
-  background: rgb(139 92 246 / 0.4);
+  background: color-mix(in oklab, var(--color-accent-500) 40%, transparent);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a2a3b transparent;
+  scrollbar-color: var(--color-ink-600) transparent;
 }
 
 .skeleton {
-  background: linear-gradient(90deg, #15151f 0%, #1e1e2b 50%, #15151f 100%);
+  background: linear-gradient(90deg, var(--color-ink-800) 0%, var(--color-ink-700) 50%, var(--color-ink-800) 100%);
   background-size: 800px 100%;
   @apply animate-shimmer;
 }
