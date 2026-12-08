@@ -1,47 +1,98 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, ChevronLeft, ChevronRight, Columns2, Maximize, Minimize, MoveHorizontal, Rows3, Settings2, Square,
-  ZoomIn, ZoomOut,
+  ArrowDownUp, ArrowLeft, ArrowRight, ChevronRight, Eye, EyeOff, List, Maximize, Minimize, Rows3, SkipBack, SkipForward,
+  SlidersHorizontal, X, ZoomIn, ZoomOut, type LucideIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import { saveSourcePreference } from '../lib/sourcePreference'
-import type { ReaderChapter } from '../api/types'
+import type { ChapterView, ContentView, ReaderChapter } from '../api/types'
 import { ErrorState, PageLoader, Spinner } from '../components/ui'
 import { cx } from '../lib/format'
 import { TranslationControls, useTranslation } from '../components/TranslationControls'
 
-type Mode = 'vertical' | 'single' | 'double'
-type Direction = 'ltr' | 'rtl'
-type Fit = 'width' | 'height' | 'original'
+/* ------------------------------------------------------------------ preferências ------------------------------------------------------------------ */
+
+type Mode = 'vertical' | 'ltr' | 'rtl' | 'paged-vertical'
 type Bg = 'black' | 'gray' | 'white'
-interface Prefs { mode: Mode; direction: Direction; fit: Fit; zoom: number; bg: Bg; gap: boolean }
+type Fit = 'screen' | 'width'
+type Width = 'narrow' | 'normal' | 'wide' | 'full'
 
-const BG: Record<Bg, { label: string; className: string }> = {
-  black: { label: 'Preto', className: 'bg-black' },
-  gray: { label: 'Cinza', className: 'bg-ink-800' },
-  white: { label: 'Branco', className: 'bg-white' },
+const MODES: { id: Mode; label: string; hint: string; icon: LucideIcon }[] = [
+  { id: 'vertical', label: 'Rolagem contínua', hint: 'Webtoon/manhwa: rola para baixo sem parar', icon: Rows3 },
+  { id: 'ltr', label: 'Esq. → Dir.', hint: 'Páginas para os lados, como HQ ocidental', icon: ArrowRight },
+  { id: 'rtl', label: 'Dir. → Esq.', hint: 'Páginas para os lados, como mangá japonês', icon: ArrowLeft },
+  { id: 'paged-vertical', label: 'Páginas na vertical', hint: 'Uma página por vez, passando para cima', icon: ArrowDownUp },
+]
+const modeInfo = (m: Mode) => MODES.find((x) => x.id === m)!
+
+const BG: Record<Bg, { label: string; className: string; fg: string }> = {
+  black: { label: 'Preto', className: 'bg-black', fg: 'text-zinc-400' },
+  gray: { label: 'Cinza', className: 'bg-[#26262e]', fg: 'text-zinc-400' },
+  white: { label: 'Branco', className: 'bg-white', fg: 'text-zinc-600' },
+}
+const WIDTHS: Record<Width, { label: string; px: number | null }> = {
+  narrow: { label: 'Estreita', px: 720 },
+  normal: { label: 'Normal', px: 900 },
+  wide: { label: 'Larga', px: 1200 },
+  full: { label: 'Tela toda', px: null },
 }
 
-function loadPrefs(contentId: string, chapter: ReaderChapter): Prefs {
+/** Ajustes que valem para todos os títulos (como no app). O modo de leitura fica salvo por título. */
+interface Prefs {
+  bg: Bg; gap: boolean; tapZones: boolean; keepOn: boolean; pageNumber: boolean
+  /** false = barras de cima e de baixo sempre visíveis; true = somem sozinhas e voltam ao mexer o mouse/tocar no centro. */
+  autoHide: boolean
+  double: boolean; fit: Fit; width: Width; defaultMode: Mode | null
+}
+const DEFAULT_PREFS: Prefs = {
+  bg: 'black', gap: false, tapZones: true, keepOn: true, pageNumber: true, autoHide: false, double: false, fit: 'screen', width: 'normal', defaultMode: null,
+}
+const PREFS_KEY = 'reader:prefs'
+const MAX_ZOOM = 4
+const DOUBLE_TAP_ZOOM = 2.5
+/** Altura/largura a partir da qual a página é uma tira longa (webtoon). */
+const TALL_RATIO = 3
+
+function readJson<T>(key: string): T | null {
   try {
-    const raw = localStorage.getItem(`reader:${contentId}`)
-    if (raw) return { zoom: 1, bg: 'black', gap: false, ...JSON.parse(raw) }
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) as T : null
   } catch {
-    // preferências indisponíveis: usa o padrão do tipo de conteúdo
+    return null
   }
-  if (chapter.defaultMode === 'vertical') return { mode: 'vertical', direction: 'ltr', fit: 'width', zoom: 1, bg: 'black', gap: false }
-  return { mode: 'single', direction: chapter.defaultMode === 'rtl' ? 'rtl' : 'ltr', fit: 'height', zoom: 1, bg: 'black', gap: false }
+}
+function writeJson(key: string, value: unknown) {
+  try {
+    if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // modo privado: as preferências só valem nesta sessão
+  }
 }
 
-function savePrefs(contentId: string, prefs: Prefs) {
-  try {
-    localStorage.setItem(`reader:${contentId}`, JSON.stringify(prefs))
-  } catch {
-    // ignora (modo privado)
-  }
+function loadPrefs(): Prefs {
+  const saved = readJson<Partial<Prefs>>(PREFS_KEY)
+  return saved ? { ...DEFAULT_PREFS, ...saved } : DEFAULT_PREFS
 }
+
+/** Modo do título: escolhido nele, o padrão para títulos novos ou o automático (pelo tipo do conteúdo). */
+function initialMode(contentId: string, chapter: ReaderChapter, prefs: Prefs): { mode: Mode; explicit: boolean } {
+  const stored = readJson<Mode>(`reader:mode:${contentId}`)
+  if (stored && MODES.some((m) => m.id === stored)) return { mode: stored, explicit: true }
+  // formato antigo: { mode: 'vertical' | 'single' | 'double', direction: 'ltr' | 'rtl' }
+  const legacy = readJson<{ mode?: string; direction?: string }>(`reader:${contentId}`)
+  if (legacy?.mode) {
+    const mode: Mode = legacy.mode === 'vertical' ? 'vertical' : legacy.direction === 'rtl' ? 'rtl' : 'ltr'
+    writeJson(`reader:mode:${contentId}`, mode)
+    return { mode, explicit: true }
+  }
+  if (prefs.defaultMode) return { mode: prefs.defaultMode, explicit: true }
+  return { mode: chapter.defaultMode, explicit: false }
+}
+
+/* ------------------------------------------------------------------ página ------------------------------------------------------------------ */
 
 export default function ReaderPage() {
   const { chapterId = '' } = useParams()
@@ -50,10 +101,10 @@ export default function ReaderPage() {
     queryFn: async () => (await api.get<ReaderChapter>(`/reader/chapters/${chapterId}`)).data,
     staleTime: Infinity,
   })
-  if (isLoading) return <div className="flex h-full items-center justify-center bg-black"><PageLoader label="Abrindo capítulo…" /></div>
+  if (isLoading) return <div className="fixed inset-0 flex items-center justify-center bg-black"><PageLoader label="Abrindo capítulo…" /></div>
   if (error || !data) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 bg-black p-4">
+      <div className="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black p-4">
         <ErrorState message={errorMessage(error)} onRetry={refetch} />
         <Link to="/" className="btn-ghost"><ArrowLeft className="h-4 w-4" /> Voltar</Link>
       </div>
@@ -62,37 +113,63 @@ export default function ReaderPage() {
   return <Reader key={data.chapterId} chapter={data} />
 }
 
+interface Zoom { s: number; x: number; y: number }
+const NO_ZOOM: Zoom = { s: 1, x: 0, y: 0 }
+
 function Reader({ chapter }: { chapter: ReaderChapter }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const translation = useTranslation(chapter.chapterId)
   const translated = params.get('traducao') === 'pt-br'
   const translationReady = translation.data?.status === 'READY'
-  const displayPages = useMemo(() => translated && translationReady
+  const pages = useMemo(() => translated && translationReady
     ? chapter.pages.map((_, index) => `/api/translations/chapters/${chapter.chapterId}/pages/${index}`)
     : chapter.pages, [chapter.chapterId, chapter.pages, translated, translationReady])
   useEffect(() => {
     if (!chapter.local && chapter.providerCode) saveSourcePreference(chapter.contentId, chapter.providerCode)
   }, [chapter.contentId, chapter.providerCode, chapter.local])
-  const navigate = useNavigate()
-  const [prefs, setPrefsState] = useState<Prefs>(() => loadPrefs(chapter.contentId, chapter))
-  const [page, setPage] = useState(chapter.startPage)
-  const [ui, setUi] = useState(true)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [ended, setEnded] = useState(false)
-  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement)
-  const total = chapter.pageCount
-  const step = prefs.mode === 'double' ? 2 : 1
-  const rtl = prefs.direction === 'rtl'
-  const verticalRef = useRef<HTMLDivElement>(null)
-  const touchStart = useRef<{ x: number; y: number; t: number } | null>(null)
 
+  // ---------- preferências e modo ----------
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs)
   const setPrefs = (patch: Partial<Prefs>) => setPrefsState((p) => {
     const next = { ...p, ...patch }
-    savePrefs(chapter.contentId, next)
+    writeJson(PREFS_KEY, next)
     return next
   })
+  const [{ mode, explicit }, setModeState] = useState(() => initialMode(chapter.contentId, chapter, prefs))
+  const pickMode = (m: Mode) => {
+    setModeState({ mode: m, explicit: true })
+    writeJson(`reader:mode:${chapter.contentId}`, m)
+  }
+  const vertical = mode === 'vertical'
+  const rtl = mode === 'rtl'
+  const double = prefs.double && (mode === 'ltr' || mode === 'rtl')
 
-  // Salvamento automático do progresso (com debounce)
+  // ---------- estado de leitura ----------
+  const total = chapter.pageCount
+  const [page, setPage] = useState(() => Math.min(Math.max(0, chapter.startPage), Math.max(0, total - 1)))
+  const [ended, setEnded] = useState(false)
+  const [ui, setUi] = useState(true)
+  const [sheet, setSheet] = useState<'settings' | 'chapters' | null>(null)
+  const [modeMenu, setModeMenu] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement)
+  const [zoom, setZoom] = useState<Zoom>(NO_ZOOM)
+  const [verticalZoom, setVerticalZoom] = useState(1)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const verticalRef = useRef<HTMLDivElement>(null)
+
+  /** Grupos de páginas mostrados juntos: uma por vez ou duas lado a lado. A última posição é o fim do capítulo. */
+  const units = useMemo(() => {
+    const out: number[][] = []
+    for (let i = 0; i < total; i += double ? 2 : 1) out.push(double && i + 1 < total ? [i, i + 1] : [i])
+    return out
+  }, [total, double])
+  const unitOfPage = useCallback((p: number) => Math.max(0, units.findIndex((u) => u.includes(p))), [units])
+  const unit = ended ? units.length : unitOfPage(page)
+
+  // ---------- progresso ----------
   const save = useMutation({
     mutationFn: (p: { page: number; completed?: boolean }) =>
       api.put(`/reader/chapters/${chapter.chapterId}/progress`, { page: p.page, totalPages: total, completed: p.completed }),
@@ -100,26 +177,50 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   const saveRef = useRef(save.mutate)
   saveRef.current = save.mutate
   useEffect(() => {
+    if (ended) {
+      saveRef.current({ page: total - 1, completed: true })
+      return
+    }
     const id = setTimeout(() => saveRef.current({ page }), 700)
     return () => clearTimeout(id)
-  }, [page])
+  }, [page, ended, total])
 
-  // Começa a ler sem a interface na frente (toque no centro mostra de novo)
+  // com "esconder os controles" ligado, começa a ler sem a interface na frente
   useEffect(() => {
-    const id = setTimeout(() => { setUi(false); setSettingsOpen(false) }, 2500)
+    if (!prefs.autoHide) return
+    const id = setTimeout(() => setUi(false), 2500)
     return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Pré-carrega as próximas páginas
   useEffect(() => {
-    for (let i = page + 1; i <= Math.min(total - 1, page + 4); i++) {
-      const img = new Image()
-      img.src = displayPages[i]
-    }
-  }, [page, total, displayPages])
+    if (!notice) return
+    const id = setTimeout(() => setNotice(null), 4000)
+    return () => clearTimeout(id)
+  }, [notice])
 
-  // Perto do fim, já busca o próximo capítulo e as primeiras páginas dele
-  const queryClient = useQueryClient()
+  // ---------- tela ligada ----------
+  useEffect(() => {
+    if (!prefs.keepOn || !('wakeLock' in navigator)) return
+    let lock: WakeLockSentinel | null = null
+    let alive = true
+    const acquire = () => {
+      if (document.visibilityState !== 'visible') return
+      navigator.wakeLock.request('screen').then((l) => { if (alive) lock = l; else l.release() }).catch(() => undefined)
+    }
+    acquire()
+    document.addEventListener('visibilitychange', acquire)
+    return () => {
+      alive = false
+      document.removeEventListener('visibilitychange', acquire)
+      lock?.release().catch(() => undefined)
+    }
+  }, [prefs.keepOn])
+
+  // ---------- pré-carregamento: próximas páginas e começo do próximo capítulo ----------
+  useEffect(() => {
+    for (let i = page + 1; i <= Math.min(total - 1, page + 4); i++) new Image().src = pages[i]
+  }, [page, total, pages])
   useEffect(() => {
     const next = chapter.nextChapterId
     if (!next || page < total - 3) return
@@ -127,328 +228,754 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       queryKey: ['reader', next],
       queryFn: async () => (await api.get<ReaderChapter>(`/reader/chapters/${next}`)).data,
       staleTime: Infinity,
-    }).then((c) => c.pages.slice(0, 3).forEach((src) => { const img = new Image(); img.src = src }))
+    }).then((c) => c.pages.slice(0, 4).forEach((src) => { new Image().src = src }))
       .catch(() => undefined)
   }, [page, total, chapter.nextChapterId, queryClient])
 
-  // Modo vertical: chegar ao fim marca o capítulo como lido (no paginado isso acontece ao passar da última página)
-  const endRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (prefs.mode !== 'vertical' || !endRef.current) return
-    const observer = new IntersectionObserver((entries) => {
-      const visible = entries.some((e) => e.isIntersecting)
-      if (visible && !ended) {
-        saveRef.current({ page: total - 1, completed: true })
-        setEnded(true)
-      } else if (!visible && ended) {
-        setEnded(false) // voltou a rolar para cima
-      }
-    }, { threshold: 0.3 })
-    observer.observe(endRef.current)
-    return () => observer.disconnect()
-  }, [prefs.mode, total, ended])
+  // tiras longas: sem modo escolhido, passa sozinho para a rolagem contínua
+  const tallPages = useRef(0)
+  const onRatio = useCallback((ratio: number) => {
+    if (ratio < TALL_RATIO) return
+    tallPages.current++
+    if (tallPages.current >= 2 && !explicit && mode !== 'vertical') {
+      setModeState({ mode: 'vertical', explicit: false })
+      setNotice('Formato webtoon detectado: rolagem contínua. Troque no botão de modo, em cima.')
+    }
+  }, [explicit, mode])
 
-  /** Modo vertical: rola quase uma tela inteira (teclado e toque em cima/embaixo). */
+  // ---------- navegação ----------
+  const openChapter = useCallback((id: string | null) => { if (id) navigate(`/ler/${id}`) }, [navigate])
+
+  const goToUnit = useCallback((u: number) => {
+    setZoom(NO_ZOOM)
+    if (u >= units.length) setEnded(true)
+    else { setEnded(false); setPage(units[Math.max(0, u)][0]) }
+  }, [units])
+
   const scrollScreen = useCallback((dir: 1 | -1) => {
     const el = verticalRef.current
-    if (el) el.scrollBy({ top: dir * el.clientHeight * 0.85, behavior: 'smooth' })
+    if (el) el.scrollBy({ top: dir * el.clientHeight * 0.8, behavior: 'smooth' })
   }, [])
 
-  const goNext = useCallback(() => {
-    if (page + step >= total) {
-      if (!ended) {
-        saveRef.current({ page: total - 1, completed: true })
-        setEnded(true)
-      } else if (chapter.nextChapterId) {
-        navigate(`/ler/${chapter.nextChapterId}`)
-      }
-      return
-    }
-    setPage((p) => Math.min(total - 1, p + step))
-  }, [page, step, total, ended, chapter.nextChapterId, navigate])
+  const forward = useCallback(() => {
+    if (vertical) scrollScreen(1)
+    else if (unit < units.length) goToUnit(unit + 1)
+    else openChapter(chapter.nextChapterId)
+  }, [vertical, unit, units.length, goToUnit, scrollScreen, openChapter, chapter.nextChapterId])
 
-  const goPrev = useCallback(() => {
-    if (ended) {
-      setEnded(false)
-      return
-    }
-    if (page === 0) {
-      if (chapter.prevChapterId) navigate(`/ler/${chapter.prevChapterId}`)
-      return
-    }
-    setPage((p) => Math.max(0, p - step))
-  }, [page, step, ended, chapter.prevChapterId, navigate])
+  const backward = useCallback(() => {
+    if (vertical) scrollScreen(-1)
+    else if (unit > 0) goToUnit(unit - 1)
+    else openChapter(chapter.prevChapterId)
+  }, [vertical, unit, goToUnit, scrollScreen, openChapter, chapter.prevChapterId])
+
+  const jump = useCallback((p: number) => {
+    setZoom(NO_ZOOM)
+    setEnded(false)
+    setPage(p)
+    if (vertical) verticalRef.current?.querySelector(`[data-page="${p}"]`)?.scrollIntoView({ block: 'start' })
+  }, [vertical])
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined)
     else document.documentElement.requestFullscreen().catch(() => undefined)
   }, [])
-
   useEffect(() => {
     const onFs = () => setFullscreen(!!document.fullscreenElement)
     document.addEventListener('fullscreenchange', onFs)
     return () => document.removeEventListener('fullscreenchange', onFs)
   }, [])
 
-  // Navegação por teclado
+  // ---------- zoom ----------
+  const zoomAt = useCallback((next: number, cx0?: number, cy0?: number) => {
+    if (vertical) {
+      setVerticalZoom(Math.min(3, Math.max(1, next)))
+      return
+    }
+    const el = viewportRef.current
+    if (!el) return
+    const w = el.clientWidth
+    const h = el.clientHeight
+    setZoom((z) => {
+      const s = Math.min(MAX_ZOOM, Math.max(1, next))
+      if (s === 1) return NO_ZOOM
+      // mantém parado o ponto sob o cursor/dedos (coordenadas relativas ao centro)
+      const px = (cx0 ?? w / 2) - w / 2
+      const py = (cy0 ?? h / 2) - h / 2
+      return clampZoom({ s, x: px - (px - z.x) * (s / z.s), y: py - (py - z.y) * (s / z.s) }, w, h)
+    })
+  }, [vertical])
+  const currentZoom = vertical ? verticalZoom : zoom.s
+
+  // rolagem contínua: ao mudar o zoom, continua no mesmo ponto da leitura e centraliza na horizontal
+  const prevVerticalZoom = useRef(verticalZoom)
+  useLayoutEffect(() => {
+    const el = verticalRef.current
+    const before = prevVerticalZoom.current
+    prevVerticalZoom.current = verticalZoom
+    if (!el || before === verticalZoom) return
+    const center = el.scrollTop + el.clientHeight / 2
+    el.scrollTop = center * (verticalZoom / before) - el.clientHeight / 2
+    el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
+  }, [verticalZoom])
+
+  // teclado
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
-      const vertical = prefs.mode === 'vertical'
+      // o controle de página (range) não engole as setas: elas viram a página como no resto do leitor
+      if ((e.target instanceof HTMLInputElement && e.target.type !== 'range') || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.ctrlKey || e.metaKey || e.altKey) return
       switch (e.key) {
-        case 'ArrowRight': e.preventDefault(); if (rtl) goPrev(); else goNext(); break
-        case 'ArrowLeft': e.preventDefault(); if (rtl) goNext(); else goPrev(); break
-        case ' ': case 'PageDown': e.preventDefault(); if (vertical) scrollScreen(e.shiftKey ? -1 : 1); else goNext(); break
-        case 'PageUp': e.preventDefault(); if (vertical) scrollScreen(-1); else goPrev(); break
-        case 'ArrowDown': if (!vertical) { e.preventDefault(); goNext() } break
-        case 'ArrowUp': if (!vertical) { e.preventDefault(); goPrev() } break
+        case 'ArrowRight': e.preventDefault(); if (vertical) scrollScreen(1); else if (rtl) backward(); else forward(); break
+        case 'ArrowLeft': e.preventDefault(); if (vertical) scrollScreen(-1); else if (rtl) forward(); else backward(); break
+        case 'ArrowDown': if (!vertical) { e.preventDefault(); forward() } break
+        case 'ArrowUp': if (!vertical) { e.preventDefault(); backward() } break
+        case ' ': case 'PageDown': e.preventDefault(); if (e.shiftKey) backward(); else forward(); break
+        case 'PageUp': e.preventDefault(); backward(); break
         case 'f': case 'F': toggleFullscreen(); break
-        case '+': case '=': setPrefs({ zoom: Math.min(3, +(prefs.zoom + 0.25).toFixed(2)) }); break
-        case '-': setPrefs({ zoom: Math.max(0.5, +(prefs.zoom - 0.25).toFixed(2)) }); break
-        case '0': setPrefs({ zoom: 1 }); break
-        case 'Escape': if (!document.fullscreenElement) navigate(`/conteudo/${chapter.contentId}`); break
-        case 'n': case 'N': if (chapter.nextChapterId) navigate(`/ler/${chapter.nextChapterId}`); break
-        case 'p': case 'P': if (chapter.prevChapterId) navigate(`/ler/${chapter.prevChapterId}`); break
+        case '+': case '=': zoomAt(currentZoom + 0.5); break
+        case '-': zoomAt(currentZoom - 0.5); break
+        case '0': zoomAt(1); break
+        case 'c': case 'C': setSheet((s) => s === 'chapters' ? null : 'chapters'); break
+        case 'n': case 'N': openChapter(chapter.nextChapterId); break
+        case 'p': case 'P': openChapter(chapter.prevChapterId); break
+        case 'Escape':
+          if (sheet || modeMenu) { setSheet(null); setModeMenu(false) }
+          else if (!document.fullscreenElement) navigate(`/conteudo/${chapter.contentId}`)
+          break
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefs, rtl, goNext, goPrev, toggleFullscreen, chapter, scrollScreen])
+  }, [vertical, rtl, forward, backward, scrollScreen, toggleFullscreen, zoomAt, currentZoom, openChapter, chapter, sheet, modeMenu, navigate])
 
-  // Modo vertical: rola até a página inicial e acompanha a página visível
+  // ---------- rolagem contínua: posição inicial, página visível e fim ----------
   useEffect(() => {
-    if (prefs.mode !== 'vertical' || !verticalRef.current) return
+    if (!vertical || !verticalRef.current) return
     const container = verticalRef.current
-    const target = container.querySelector<HTMLElement>(`[data-page="${page}"]`)
-    target?.scrollIntoView({ block: 'start' })
+    container.querySelector<HTMLElement>(`[data-page="${page}"]`)?.scrollIntoView({ block: 'start' })
     const observer = new IntersectionObserver((entries) => {
       const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
-      if (visible.length) setPage(Number((visible[0].target as HTMLElement).dataset.page))
-    }, { rootMargin: '-45% 0px -45% 0px' })
-    container.querySelectorAll('[data-page]').forEach((el) => observer.observe(el))
+      if (!visible.length) return
+      const el = visible[0].target as HTMLElement
+      if (el.dataset.end) setEnded(true)
+      else { setEnded(false); setPage(Number(el.dataset.page)) }
+    }, { root: container, rootMargin: '-45% 0px -45% 0px' })
+    container.querySelectorAll('[data-page],[data-end]').forEach((el) => observer.observe(el))
     return () => observer.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefs.mode])
+  }, [vertical, pages])
 
-  // Página dupla começa em índice par
+  // ---------- gestos: toques nas bordas, toque duplo, pinça, arrastar ----------
+  const tap = useCallback((x: number, y: number, w: number, h: number) => {
+    if (modeMenu) { setModeMenu(false); return }
+    if (!prefs.tapZones || w === 0) { setUi((v) => !v); return }
+    const axis = vertical || mode === 'paged-vertical' ? y / h : x / w
+    if (axis < 0.3) { if (rtl) forward(); else backward() }
+    else if (axis > 0.7) { if (rtl) backward(); else forward() }
+    else setUi((v) => !v)
+  }, [modeMenu, prefs.tapZones, vertical, mode, rtl, forward, backward])
+
+  const [drag, setDrag] = useState(0) // deslocamento do paginador enquanto arrasta (px)
+  const gesture = useRef<{
+    pointers: Map<number, { x: number; y: number }>
+    start: { x: number; y: number; t: number; zoom: Zoom } | null
+    moved: boolean
+    pinch: { dist: number; zoom: Zoom } | null
+    lastTap: { x: number; y: number; t: number } | null
+    tapTimer: number | null
+  }>({ pointers: new Map(), start: null, moved: false, pinch: null, lastTap: null, tapTimer: null })
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if ((e.target as Element).closest('button,a,input,select,[data-no-gesture]')) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const g = gesture.current
+    g.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (g.pointers.size === 1) {
+      g.start = { x: e.clientX, y: e.clientY, t: Date.now(), zoom }
+      g.moved = false
+    } else if (g.pointers.size === 2 && !vertical) {
+      const [a, b] = [...g.pointers.values()]
+      g.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom }
+      g.moved = true
+      setDrag(0)
+    }
+  }
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const g = gesture.current
+    if (!g.pointers.has(e.pointerId)) return
+    g.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const el = viewportRef.current
+    if (!el || vertical) {
+      if (g.start && Math.hypot(e.clientX - g.start.x, e.clientY - g.start.y) > 10) g.moved = true
+      return
+    }
+    const rect = el.getBoundingClientRect()
+    if (g.pinch && g.pointers.size >= 2) {
+      const [a, b] = [...g.pointers.values()]
+      const dist = Math.hypot(a.x - b.x, a.y - b.y)
+      const s = Math.min(MAX_ZOOM, Math.max(1, g.pinch.zoom.s * dist / Math.max(1, g.pinch.dist)))
+      const px = (a.x + b.x) / 2 - rect.left - rect.width / 2
+      const py = (a.y + b.y) / 2 - rect.top - rect.height / 2
+      const z0 = g.pinch.zoom
+      setZoom(s === 1 ? NO_ZOOM : clampZoom({ s, x: px - (px - z0.x) * (s / z0.s), y: py - (py - z0.y) * (s / z0.s) }, rect.width, rect.height))
+      return
+    }
+    if (!g.start) return
+    const dx = e.clientX - g.start.x
+    const dy = e.clientY - g.start.y
+    if (!g.moved && Math.hypot(dx, dy) < 10) return
+    if (!g.moved) {
+      g.moved = true
+      ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+    }
+    if (g.start.zoom.s > 1) {
+      setZoom(clampZoom({ ...g.start.zoom, x: g.start.zoom.x + dx, y: g.start.zoom.y + dy }, rect.width, rect.height))
+    } else if (mode === 'paged-vertical') {
+      setDrag(dy)
+    } else if (!(prefs.fit === 'width' && Math.abs(dy) > Math.abs(dx))) {
+      setDrag(dx)
+    }
+  }
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    const g = gesture.current
+    if (!g.pointers.has(e.pointerId)) return
+    g.pointers.delete(e.pointerId)
+    if (g.pinch) {
+      if (g.pointers.size === 0) g.pinch = null
+      return
+    }
+    const start = g.start
+    g.start = null
+    const el = viewportRef.current
+    if (!start || !el) return
+    const rect = el.getBoundingClientRect()
+    if (g.moved) {
+      if (drag !== 0) {
+        const size = mode === 'paged-vertical' ? rect.height : rect.width
+        const fast = Date.now() - start.t < 300 && Math.abs(drag) > 40
+        if (Math.abs(drag) > size * 0.2 || fast) {
+          // arrastar para a esquerda/para cima avança (no Dir. → Esq., arrastar para a direita)
+          const toNext = drag < 0 ? !rtl : rtl
+          if (toNext) forward(); else backward()
+        }
+        setDrag(0)
+      }
+      return
+    }
+    // toque/clique: espera um instante para saber se é um toque duplo
+    const x = e.clientX - rect.left
+    const y = e.clientY - rect.top
+    const now = Date.now()
+    const last = g.lastTap
+    if (last && now - last.t < 300 && Math.hypot(x - last.x, y - last.y) < 40) {
+      if (g.tapTimer) window.clearTimeout(g.tapTimer)
+      g.tapTimer = null
+      g.lastTap = null
+      zoomAt(currentZoom > 1 ? 1 : (vertical ? 1.6 : DOUBLE_TAP_ZOOM), x, y)
+      return
+    }
+    g.lastTap = { x, y, t: now }
+    if (g.tapTimer) window.clearTimeout(g.tapTimer)
+    g.tapTimer = window.setTimeout(() => { g.tapTimer = null; tap(x, y, rect.width, rect.height) }, 250)
+  }
+
+  const onPointerCancel = (e: React.PointerEvent) => {
+    const g = gesture.current
+    g.pointers.delete(e.pointerId)
+    if (g.pointers.size === 0) { g.pinch = null; g.start = null; setDrag(0) }
+  }
+
+  // Roda do mouse: nos modos paginados (página cabendo na tela) aproxima direto; onde a roda rola a página
+  // (rolagem contínua ou página ocupando a largura), aproxima com Ctrl. Pinça no touchpad chega como Ctrl + roda.
+  const wheelZooms = !vertical && prefs.fit === 'screen'
   useEffect(() => {
-    if (prefs.mode === 'double' && page % 2 === 1) setPage((p) => p - 1)
-  }, [prefs.mode, page])
-
-  const onTouchStart = (e: TouchEvent) => {
-    const t = e.touches[0]
-    touchStart.current = { x: t.clientX, y: t.clientY, t: Date.now() }
-  }
-  const onTouchEnd = (e: TouchEvent) => {
-    const start = touchStart.current
-    touchStart.current = null
-    if (!start || prefs.mode === 'vertical' || prefs.zoom > 1) return
-    const t = e.changedTouches[0]
-    const dx = t.clientX - start.x
-    const dy = t.clientY - start.y
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - start.t < 600) {
-      const forward = dx < 0 ? !rtl : rtl
-      if (forward) goNext(); else goPrev()
+    const el = viewportRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !wheelZooms) return
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      zoomAt(currentZoom * wheelFactor(e), e.clientX - rect.left, e.clientY - rect.top)
     }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [zoomAt, currentZoom, wheelZooms])
+
+  // ---------- mouse: mexer mostra os controles; parado, eles somem de novo ----------
+  const overBars = useRef(false)
+  const keepUi = useRef(false)
+  keepUi.current = sheet != null || modeMenu || !prefs.autoHide
+  // controles fixos: sempre visíveis, independentemente de mouse e toques
+  const showUi = ui || !prefs.autoHide
+  const hideTimer = useRef<number | null>(null)
+  const lastMouse = useRef<{ x: number; y: number } | null>(null)
+  const scheduleHide = useCallback(() => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current)
+    hideTimer.current = window.setTimeout(() => {
+      if (!overBars.current && !keepUi.current) setUi(false)
+    }, 2500)
+  }, [])
+  useEffect(() => () => { if (hideTimer.current) window.clearTimeout(hideTimer.current) }, [])
+  const onMouseMove = (e: React.MouseEvent) => {
+    const last = lastMouse.current
+    lastMouse.current = { x: e.clientX, y: e.clientY }
+    // ignora tremidas e o evento que o navegador gera sozinho depois de um clique
+    if (!last || Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6) return
+    if (gesture.current.pointers.size > 0) return // arrastando a página
+    setUi(true)
+    scheduleHide()
+  }
+  const toggleAutoHide = () => {
+    const on = !prefs.autoHide
+    setPrefs({ autoHide: on })
+    setUi(true)
+    if (on) scheduleHide()
+    setNotice(on
+      ? 'Os controles agora somem sozinhos. Mexa o mouse ou toque no centro da tela para mostrá-los.'
+      : 'Controles fixos: ficam sempre visíveis.')
+  }
+  const barHover = {
+    onMouseEnter: () => { overBars.current = true },
+    onMouseLeave: () => { overBars.current = false; scheduleHide() },
   }
 
-  /**
-   * Toque/clique: no paginado, terço esquerdo/direito vira a página; no vertical, terço de cima/baixo rola a tela.
-   * O centro mostra/oculta a interface.
-   */
-  const onZoneClick = (e: React.MouseEvent) => {
-    if (e.detail > 1) return // parte de um duplo clique (zoom)
-    if (settingsOpen) { setSettingsOpen(false); return }
-    if (prefs.mode === 'vertical') {
-      const y = e.clientY / window.innerHeight
-      if (y < 0.3) scrollScreen(-1)
-      else if (y > 0.7) scrollScreen(1)
-      else setUi((v) => !v)
-      return
-    }
-    const x = e.clientX / window.innerWidth
-    if (x > 0.33 && x < 0.67) {
-      setUi((v) => !v)
-      return
-    }
-    const leftSide = x <= 0.33
-    if (leftSide === rtl) goNext(); else goPrev()
+  // ---------- lista de capítulos (mesma fonte do capítulo aberto) ----------
+  const content = useQuery({
+    queryKey: ['content', chapter.contentId],
+    queryFn: async () => (await api.get<ContentView>(`/contents/${chapter.contentId}`)).data,
+    enabled: sheet === 'chapters' || ended,
+    staleTime: 30_000,
+  })
+  const siblings = useMemo(() => {
+    const all = content.data?.chapters ?? []
+    const current = all.find((c) => c.id === chapter.chapterId)
+    // mesma fonte e mesmo idioma do capítulo aberto (como o anterior/próximo do servidor)
+    const same = all.filter((c) => (c.readable || c.downloaded)
+      && (!current || (c.providerCode === current.providerCode && (!current.language || c.language === current.language))))
+    return same.map((c, i) => ({ c, i })).sort((a, b) => (a.c.number ?? Infinity) - (b.c.number ?? Infinity) || a.i - b.i).map((x) => x.c)
+  }, [content.data, chapter.chapterId])
+  // o próximo pode vir de outra fonte (quando esta não tem o capítulo seguinte): procura em todos
+  const nextLabel = content.data?.chapters.find((c) => c.id === chapter.nextChapterId)?.label
+
+  const [sliderDrag, setSliderDrag] = useState<number | null>(null)
+  const commitSlider = () => {
+    if (sliderDrag != null) jump(sliderDrag)
+    setSliderDrag(null)
   }
 
-  /** Duplo clique/toque: aproxima (2×) ou volta ao tamanho normal. */
-  const onDoubleClick = () => setPrefs({ zoom: prefs.zoom > 1 ? 1 : 2 })
-
-  const imgClass = useMemo(() => {
-    if (prefs.fit === 'height') return 'max-h-[100dvh] w-auto'
-    if (prefs.fit === 'width') return 'w-full h-auto'
-    return 'max-w-none'
-  }, [prefs.fit])
-
-  const pagesToShow = prefs.mode === 'double' ? [page, page + 1].filter((i) => i < total) : [page]
-  const ordered = rtl ? [...pagesToShow].reverse() : pagesToShow
+  const bg = BG[prefs.bg]
+  const shownPage = sliderDrag ?? page
+  const widthPx = WIDTHS[prefs.width].px
+  const overlayOpen = sheet != null
 
   return (
-    <div className={cx('fixed inset-0 select-none text-zinc-100', BG[prefs.bg].className)} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      {prefs.mode === 'vertical' ? (
-        <div ref={verticalRef} className="h-full overflow-y-auto" onClick={onZoneClick} onDoubleClick={onDoubleClick}>
-          <div className={cx('mx-auto flex flex-col items-center', prefs.gap && 'gap-2')} style={{ width: `min(100%, ${Math.round(900 * prefs.zoom)}px)` }}>
-            {displayPages.map((src, i) => (
-              <div key={i} data-page={i} className="relative w-full" style={{ minHeight: '40vh' }}>
-                <PageImage key={src} src={src} alt={`Página ${i + 1}`} className="w-full" eager={Math.abs(i - chapter.startPage) < 3} />
+    <div className={cx('fixed inset-0 select-none overflow-hidden text-zinc-100', bg.className, !showUi && !overlayOpen && 'cursor-none')} onMouseMove={onMouseMove}>
+      <div
+        ref={viewportRef}
+        className="absolute inset-0"
+        style={{ touchAction: vertical ? 'pan-x pan-y' : prefs.fit === 'width' && mode !== 'paged-vertical' ? 'pan-y' : 'none' }}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
+      >
+        {vertical ? (
+          <div ref={verticalRef} className="h-full overflow-auto overscroll-contain">
+            <div className={cx('mx-auto flex flex-col items-center', prefs.gap && 'gap-2')}
+              style={{ width: widthPx ? `min(${100 * verticalZoom}%, ${Math.round(widthPx * verticalZoom)}px)` : `${100 * verticalZoom}%` }}>
+              {pages.map((src, i) => (
+                <div key={i} data-page={i} className="w-full">
+                  <PageImage src={src} index={i} bg={prefs.bg} imgClassName="block w-full h-auto" loadingHeight="70vh"
+                    eager={Math.abs(i - chapter.startPage) < 3} onRatio={onRatio} />
+                </div>
+              ))}
+              <div data-end="1" className="flex min-h-[60vh] w-full items-center justify-center">
+                <EndPanel chapter={chapter} nextLabel={nextLabel} bg={prefs.bg} onNext={() => openChapter(chapter.nextChapterId)} />
               </div>
-            ))}
-            <div ref={endRef} className="w-full"><EndPanel chapter={chapter} inline /></div>
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="h-full overflow-auto" onClick={onZoneClick} onDoubleClick={onDoubleClick}>
-          <div className="flex min-h-full min-w-full items-center justify-center" style={{ transform: `scale(${prefs.zoom})`, transformOrigin: 'top center' }}>
-            {ended ? <EndPanel chapter={chapter} /> : ordered.map((i) => (
-              <PageImage key={displayPages[i]} src={displayPages[i]} alt={`Página ${i + 1}`} eager
-                className={cx(imgClass, prefs.mode === 'double' && prefs.fit !== 'original' && 'max-w-[50vw]', 'object-contain')} />
-            ))}
-          </div>
+        ) : (
+          <Pager
+            units={units} unit={unit} drag={drag} zoom={zoom} rtl={rtl} verticalAxis={mode === 'paged-vertical'}
+            render={(u) => u >= units.length ? (
+              <div className="flex h-full w-full items-center justify-center">
+                <EndPanel chapter={chapter} nextLabel={nextLabel} bg={prefs.bg} onNext={() => openChapter(chapter.nextChapterId)} />
+              </div>
+            ) : (
+              <UnitView pages={units[u].map((i) => ({ src: pages[i], index: i }))} rtl={rtl} fit={prefs.fit} double={double}
+                bg={prefs.bg} onRatio={onRatio} />
+            )}
+          />
+        )}
+      </div>
+
+      {notice && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 z-20 flex -translate-y-1/2 justify-center px-6">
+          <p className="rounded-xl bg-black/80 px-4 py-2.5 text-center text-sm text-white animate-fade-in">{notice}</p>
         </div>
       )}
 
-      {/* Número da página discreto com a interface escondida */}
-      {!ui && (
-        <span className="pointer-events-none absolute bottom-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] tabular-nums text-zinc-200">
-          {ended ? 'Fim' : `${Math.min(page + 1, total)} / ${total}`}
+      {/* número da página discreto com a interface escondida */}
+      {prefs.pageNumber && !showUi && (
+        <span className="pointer-events-none absolute bottom-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] tabular-nums text-white/85">
+          {ended ? 'Fim' : `${page + 1} / ${total}`}
         </span>
       )}
 
-      {/* Barra superior */}
-      <div className={cx('absolute inset-x-0 top-0 z-10 flex items-center gap-3 bg-gradient-to-b from-black/90 to-black/0 px-3 pb-8 pt-3 transition-opacity duration-300', ui ? 'opacity-100' : 'pointer-events-none opacity-0')}>
-        <Link to={`/conteudo/${chapter.contentId}`} className="btn-ghost p-2" title="Voltar (Esc)"><ArrowLeft className="h-5 w-5" /></Link>
+      {/* barra superior */}
+      <div className={cx('absolute inset-x-0 top-0 z-20 flex items-center gap-1 bg-gradient-to-b from-black/90 to-transparent px-1 pb-5 pt-1 transition-opacity duration-300 sm:gap-2 sm:px-2',
+        showUi ? 'opacity-100' : 'pointer-events-none opacity-0')} {...barHover}>
+        <Link to={`/conteudo/${chapter.contentId}`} className="rounded-full p-2.5 text-white hover:bg-white/10" title="Voltar (Esc)"><ArrowLeft className="h-5 w-5" /></Link>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{chapter.contentTitle}</p>
-          <p className="truncate text-xs text-zinc-400">{chapter.label}{chapter.title && chapter.title !== chapter.label ? ` · ${chapter.title}` : ''}{chapter.local ? ' · local' : ''}</p>
+          <p className="truncate font-semibold text-white">{chapter.contentTitle}</p>
+          <p className="truncate text-xs text-zinc-400">
+            {chapter.label}{chapter.title && chapter.title !== chapter.label ? ` · ${chapter.title}` : ''}{chapter.local ? ' · baixado' : ''}
+          </p>
         </div>
-        <span className="hidden text-sm tabular-nums text-zinc-300 sm:block">{Math.min(page + 1, total)} / {total}</span>
+        {save.isPending && <Spinner className="h-4 w-4" />}
         {translationReady ? (
-          <button className="btn-secondary px-2 py-1.5 text-xs" onClick={() => {
+          <button className="rounded-lg px-2 py-1.5 text-xs text-white hover:bg-white/10" onClick={() => {
             const next = new URLSearchParams(params)
             if (translated) next.delete('traducao'); else next.set('traducao', 'pt-br')
             setParams(next, { replace: true })
-          }}>{translated ? 'Português · ver original' : 'Original · ver português'}</button>
+          }}>{translated ? 'Ver original' : 'Ver português'}</button>
         ) : <TranslationControls chapterId={chapter.chapterId} label={chapter.label} />}
-        {save.isPending && <Spinner className="h-4 w-4" />}
-        <button className="btn-ghost p-2" onClick={() => setPrefs({ zoom: Math.max(0.5, +(prefs.zoom - 0.25).toFixed(2)) })} title="Diminuir zoom (-)"><ZoomOut className="h-5 w-5" /></button>
-        <button className="btn-ghost p-2" onClick={() => setPrefs({ zoom: Math.min(3, +(prefs.zoom + 0.25).toFixed(2)) })} title="Aumentar zoom (+)"><ZoomIn className="h-5 w-5" /></button>
-        <button className="btn-ghost p-2" onClick={toggleFullscreen} title="Tela cheia (F)">{fullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}</button>
         <div className="relative">
-          <button className="btn-ghost p-2" onClick={() => setSettingsOpen((v) => !v)} title="Modo de leitura"><Settings2 className="h-5 w-5" /></button>
-          {settingsOpen && (
-            <div className="card absolute right-0 top-11 w-72 space-y-4 p-4 shadow-2xl animate-fade-in">
-              <Option label="Modo">
-                <Seg active={prefs.mode === 'vertical'} onClick={() => setPrefs({ mode: 'vertical', fit: 'width' })}><Rows3 className="h-4 w-4" /> Vertical</Seg>
-                <Seg active={prefs.mode === 'single'} onClick={() => setPrefs({ mode: 'single' })}><Square className="h-4 w-4" /> Única</Seg>
-                <Seg active={prefs.mode === 'double'} onClick={() => setPrefs({ mode: 'double', fit: 'height' })}><Columns2 className="h-4 w-4" /> Dupla</Seg>
-              </Option>
-              <Option label="Direção">
-                <Seg active={!rtl} onClick={() => setPrefs({ direction: 'ltr' })}>Esq. → Dir.</Seg>
-                <Seg active={rtl} onClick={() => setPrefs({ direction: 'rtl' })}>Dir. → Esq.</Seg>
-              </Option>
-              <Option label="Ajuste">
-                <Seg active={prefs.fit === 'width'} onClick={() => setPrefs({ fit: 'width' })}><MoveHorizontal className="h-4 w-4" /> Largura</Seg>
-                <Seg active={prefs.fit === 'height'} onClick={() => setPrefs({ fit: 'height' })}>Altura</Seg>
-                <Seg active={prefs.fit === 'original'} onClick={() => setPrefs({ fit: 'original' })}>Original</Seg>
-              </Option>
-              <Option label="Fundo">
-                {(Object.keys(BG) as Bg[]).map((b) => <Seg key={b} active={prefs.bg === b} onClick={() => setPrefs({ bg: b })}>{BG[b].label}</Seg>)}
-              </Option>
-              {prefs.mode === 'vertical' && (
-                <Option label="Espaço entre páginas">
-                  <Seg active={!prefs.gap} onClick={() => setPrefs({ gap: false })}>Sem espaço</Seg>
-                  <Seg active={prefs.gap} onClick={() => setPrefs({ gap: true })}>Com espaço</Seg>
-                </Option>
-              )}
-              <p className="text-[11px] leading-relaxed text-zinc-500">
-                Teclado: ← → navegar · Espaço/PgDn avança uma tela · F tela cheia · +/− zoom · N/P próximo/anterior capítulo · Esc sair.
-                Toque: {prefs.mode === 'vertical' ? 'em cima/embaixo rola a tela' : 'nas laterais vira a página'}, no centro mostra os controles; duplo toque aproxima.
-              </p>
+          <button className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-white hover:bg-white/10" onClick={() => setModeMenu((v) => !v)} title="Modo de leitura">
+            {(() => { const Icon = modeInfo(mode).icon; return <Icon className="h-5 w-5" /> })()}
+            <span className="hidden sm:inline">{modeInfo(mode).label}</span>
+          </button>
+          {modeMenu && (
+            <div className="absolute right-0 top-11 w-72 overflow-hidden rounded-xl border border-ink-700 bg-ink-850 py-1 shadow-2xl animate-fade-in">
+              {MODES.map((m) => (
+                <button key={m.id} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-ink-700"
+                  onClick={() => { setModeMenu(false); pickMode(m.id) }}>
+                  <m.icon className={cx('h-5 w-5 shrink-0', m.id === mode ? 'text-accent-400' : 'text-zinc-400')} />
+                  <span>
+                    <span className={cx('block text-sm', m.id === mode ? 'font-semibold text-accent-400' : 'text-zinc-100')}>{m.label}</span>
+                    <span className="block text-[11px] text-zinc-500">{m.hint}</span>
+                  </span>
+                </button>
+              ))}
             </div>
           )}
         </div>
+        {/* roda do mouse em cima da lupa também aproxima/afasta (a partir do centro da tela) */}
+        <div className="hidden items-center sm:flex" onWheel={(e) => zoomAt(currentZoom * wheelFactor(e.nativeEvent))}
+          title="Use a roda do mouse aqui para aproximar ou afastar">
+          <button className="rounded-full p-2.5 text-white hover:bg-white/10 disabled:text-zinc-600" onClick={() => zoomAt(currentZoom / 1.25)} disabled={currentZoom <= 1} title="Afastar (−)">
+            <ZoomOut className="h-5 w-5" />
+          </button>
+          <button className="w-12 rounded-lg py-1 text-center text-xs tabular-nums text-zinc-300 hover:bg-white/10" onClick={() => zoomAt(1)} title="Tamanho normal (0)">
+            {Math.round(currentZoom * 100)}%
+          </button>
+          <button className="rounded-full p-2.5 text-white hover:bg-white/10 disabled:text-zinc-600" onClick={() => zoomAt(currentZoom * 1.25)} disabled={currentZoom >= (vertical ? 3 : MAX_ZOOM)} title="Aproximar (+)">
+            <ZoomIn className="h-5 w-5" />
+          </button>
+        </div>
+        <button className="hidden rounded-full p-2.5 text-white hover:bg-white/10 sm:block" onClick={toggleFullscreen} title="Tela cheia (F)">
+          {fullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
+        </button>
+        <button className="rounded-full p-2.5 text-white hover:bg-white/10" onClick={toggleAutoHide} aria-pressed={!prefs.autoHide}
+          title={prefs.autoHide ? 'Os controles somem sozinhos — clique para deixá-los sempre visíveis' : 'Controles sempre visíveis — clique para que sumam sozinhos'}>
+          {prefs.autoHide ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+        </button>
+        <button className="rounded-full p-2.5 text-white hover:bg-white/10" onClick={() => { setModeMenu(false); setSheet('settings') }} title="Ajustes do leitor">
+          <SlidersHorizontal className="h-5 w-5" />
+        </button>
       </div>
 
       {translated && !translationReady && (
-        <div className="absolute inset-x-3 top-24 z-10 rounded-lg bg-amber-950/95 p-3 text-sm text-amber-200" role="status">
+        <div className="absolute inset-x-3 top-20 z-10 rounded-lg bg-amber-950/95 p-3 text-sm text-amber-200" role="status">
           {translation.error ? 'Não foi possível consultar a tradução.' : 'A tradução ainda não está pronta.'} Exibindo o original.
         </div>
       )}
 
-      {/* Barra inferior */}
-      <div className={cx('absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/90 to-black/0 px-3 pb-4 pt-10 transition-opacity duration-300', ui ? 'opacity-100' : 'pointer-events-none opacity-0')}>
-        <button className="btn-secondary px-2.5" disabled={!chapter.prevChapterId} onClick={() => chapter.prevChapterId && navigate(`/ler/${chapter.prevChapterId}`)} title="Capítulo anterior (P)">
-          <ChevronLeft className="h-4 w-4" /> <span className="hidden sm:inline">Anterior</span>
-        </button>
-        <input type="range" min={0} max={Math.max(0, total - 1)} value={page} dir={rtl && prefs.mode !== 'vertical' ? 'rtl' : 'ltr'}
-          onChange={(e) => {
-            const p = Number(e.target.value)
-            setEnded(false)
-            setPage(p)
-            if (prefs.mode === 'vertical') verticalRef.current?.querySelector(`[data-page="${p}"]`)?.scrollIntoView({ block: 'start' })
-          }}
-          className="flex-1 accent-accent-500" />
-        <span className="w-16 text-center text-xs tabular-nums text-zinc-300 sm:hidden">{page + 1}/{total}</span>
-        <button className="btn-secondary px-2.5" disabled={!chapter.nextChapterId} onClick={() => chapter.nextChapterId && navigate(`/ler/${chapter.nextChapterId}`)} title="Próximo capítulo (N)">
-          <span className="hidden sm:inline">Próximo</span> <ChevronRight className="h-4 w-4" />
-        </button>
+      {/* barra inferior */}
+      <div className={cx('absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 transition-opacity duration-300',
+        showUi ? 'opacity-100' : 'pointer-events-none opacity-0')} {...barHover}>
+        <p className="text-center text-xs tabular-nums text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]">
+          {sliderDrag != null ? `Página ${sliderDrag + 1} de ${total}` : ended ? 'Fim do capítulo' : `Página ${page + 1} de ${total}`}
+        </p>
+        <div className="mx-auto flex max-w-3xl items-center gap-1">
+          <IconButton disabled={!chapter.prevChapterId} onClick={() => openChapter(chapter.prevChapterId)} title="Capítulo anterior (P)"><SkipBack className="h-5 w-5" /></IconButton>
+          <input type="range" min={0} max={Math.max(0, total - 1)} value={shownPage} dir={rtl ? 'rtl' : 'ltr'} aria-label="Página"
+            onChange={(e) => setSliderDrag(Number(e.target.value))} onPointerUp={commitSlider} onKeyUp={commitSlider} onBlur={commitSlider}
+            className="mx-1 h-1.5 flex-1 cursor-pointer accent-accent-500" />
+          <IconButton disabled={!chapter.nextChapterId} onClick={() => openChapter(chapter.nextChapterId)} title="Próximo capítulo (N)"><SkipForward className="h-5 w-5" /></IconButton>
+          <IconButton onClick={() => setSheet('chapters')} title="Todos os capítulos (C)"><List className="h-5 w-5" /></IconButton>
+        </div>
       </div>
+
+      {sheet === 'chapters' && (
+        <Sheet onClose={() => setSheet(null)}>
+          <ChapterList chapter={chapter} chapters={siblings} loading={content.isLoading} error={content.error ? errorMessage(content.error) : null}
+            onPick={(id) => { setSheet(null); if (id !== chapter.chapterId) openChapter(id) }} />
+        </Sheet>
+      )}
+
+      {sheet === 'settings' && (
+        <Sheet onClose={() => setSheet(null)}>
+          <div className="space-y-4 px-5 pb-6">
+            <Option label="Modo de leitura (vale para este título)">
+              {MODES.map((m) => <Pill key={m.id} active={mode === m.id} onClick={() => pickMode(m.id)}>{m.label}</Pill>)}
+            </Option>
+            <Option label="Modo para títulos novos">
+              <Pill active={prefs.defaultMode == null} onClick={() => setPrefs({ defaultMode: null })}>Automático</Pill>
+              {MODES.map((m) => <Pill key={m.id} active={prefs.defaultMode === m.id} onClick={() => setPrefs({ defaultMode: m.id })}>{m.label}</Pill>)}
+            </Option>
+            <p className="text-xs text-zinc-500">
+              Automático: webtoon/manhwa em rolagem contínua, HQ da esquerda para a direita e mangá da direita para a esquerda.
+              Tiras longas são detectadas sozinhas.
+            </p>
+            <Option label="Fundo">
+              {(Object.keys(BG) as Bg[]).map((b) => <Pill key={b} active={prefs.bg === b} onClick={() => setPrefs({ bg: b })}>{BG[b].label}</Pill>)}
+            </Option>
+            {vertical ? (
+              <Option label="Largura da rolagem contínua">
+                {(Object.keys(WIDTHS) as Width[]).map((w) => <Pill key={w} active={prefs.width === w} onClick={() => setPrefs({ width: w })}>{WIDTHS[w].label}</Pill>)}
+              </Option>
+            ) : (
+              <Option label="Tamanho da página">
+                <Pill active={prefs.fit === 'screen'} onClick={() => setPrefs({ fit: 'screen' })}>Caber na tela</Pill>
+                <Pill active={prefs.fit === 'width'} onClick={() => setPrefs({ fit: 'width' })}>Ocupar a largura</Pill>
+              </Option>
+            )}
+            <div className="space-y-1">
+              {(mode === 'ltr' || mode === 'rtl') && <Toggle label="Duas páginas lado a lado (telas largas)" value={prefs.double} onChange={(v) => setPrefs({ double: v })} />}
+              <Toggle label="Espaço entre páginas (vertical)" value={prefs.gap} onChange={(v) => setPrefs({ gap: v })} />
+              <Toggle label="Tocar nas bordas para virar a página" value={prefs.tapZones} onChange={(v) => setPrefs({ tapZones: v })} />
+              {'wakeLock' in navigator && <Toggle label="Manter a tela ligada" value={prefs.keepOn} onChange={(v) => setPrefs({ keepOn: v })} />}
+              <Toggle label="Esconder os controles sozinho (mexer o mouse ou tocar no centro mostra)" value={prefs.autoHide} onChange={(v) => { if (v !== prefs.autoHide) toggleAutoHide() }} />
+              {prefs.autoHide && <Toggle label="Mostrar número da página com os controles escondidos" value={prefs.pageNumber} onChange={(v) => setPrefs({ pageNumber: v })} />}
+            </div>
+            <p className="text-xs leading-relaxed text-zinc-500">
+              Zoom: {wheelZooms ? 'roda do mouse' : 'Ctrl + roda do mouse'}, pinça, toque/clique duplo ou os botões da barra de cima; com zoom, arraste para mover.
+              <br />
+              {prefs.autoHide ? 'Mexer o mouse ou tocar no centro mostra os controles · ' : 'Controles fixos (o olho na barra de cima muda isso) · '}
+              {vertical ? 'toque em cima/embaixo rola a tela' : mode === 'paged-vertical' ? 'toque em cima/embaixo troca de página' : 'toque nas laterais ou arraste para virar a página'}.
+              <br />
+              Teclado: ← → / Espaço navegar · F tela cheia · + − 0 zoom · C capítulos · N/P próximo/anterior · Esc sair.
+            </p>
+          </div>
+        </Sheet>
+      )}
+
+      {/* clique fora fecha o menu de modo */}
+      {modeMenu && !overlayOpen && <div className="absolute inset-0 z-10" onClick={() => setModeMenu(false)} />}
     </div>
   )
 }
 
-function PageImage({ src, alt, className, eager }: { src: string; alt: string; className?: string; eager?: boolean }) {
+/** Quanto multiplicar o zoom para um giro da roda: ~25% por clique; a pinça do touchpad manda passos pequenos. */
+function wheelFactor(e: WheelEvent) {
+  // Firefox informa linhas (deltaMode 1) ou páginas (2); converte para pixels
+  const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY
+  const speed = e.ctrlKey && Math.abs(dy) < 50 ? 0.01 : 0.0025
+  return Math.exp(-dy * speed)
+}
+
+function clampZoom(z: Zoom, w: number, h: number): Zoom {
+  const mx = (z.s - 1) * w / 2
+  const my = (z.s - 1) * h / 2
+  return { s: z.s, x: Math.min(mx, Math.max(-mx, z.x)), y: Math.min(my, Math.max(-my, z.y)) }
+}
+
+/* ------------------------------------------------------------------ paginador ------------------------------------------------------------------ */
+
+/** Mostra a posição atual e as vizinhas lado a lado; trocar de posição desliza como no app. */
+function Pager({ units, unit, drag, zoom, rtl, verticalAxis, render }: {
+  units: number[][]; unit: number; drag: number; zoom: Zoom; rtl: boolean; verticalAxis: boolean; render: (u: number) => ReactNode
+}) {
+  const count = units.length + 1 // + fim do capítulo
+  const visible = [unit - 1, unit, unit + 1].filter((u) => u >= 0 && u < count)
+  const dir = rtl ? -1 : 1
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      {visible.map((u) => {
+        const offset = (u - unit) * 100 * (verticalAxis ? 1 : dir)
+        const transform = verticalAxis ? `translate3d(0, calc(${offset}% + ${drag}px), 0)` : `translate3d(calc(${offset}% + ${drag}px), 0, 0)`
+        return (
+          <div key={u} className={cx('absolute inset-0', drag === 0 && 'transition-transform duration-250 ease-out')} style={{ transform }} aria-hidden={u !== unit}>
+            <div className="h-full w-full" style={u === unit && zoom.s > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` } : undefined}>
+              {render(u)}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function UnitView({ pages, rtl, fit, double, bg, onRatio }: {
+  pages: { src: string; index: number }[]; rtl: boolean; fit: Fit; double: boolean; bg: Bg; onRatio: (r: number) => void
+}) {
+  const ordered = rtl ? [...pages].reverse() : pages
+  const width = fit === 'width'
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { ref.current?.scrollTo({ top: 0 }) }, [pages[0]?.index])
+  return (
+    <div ref={ref} className={cx('flex h-full w-full justify-center', width ? 'items-start overflow-y-auto' : 'items-center')}>
+      {ordered.map((p) => (
+        <PageImage key={p.src} src={p.src} index={p.index} bg={bg} eager onRatio={onRatio}
+          boxClassName={cx('flex justify-center', double ? 'w-1/2' : 'w-full', !width && 'h-full items-center', double && (p === ordered[0] ? 'justify-end' : 'justify-start'))}
+          imgClassName={width ? 'block w-full h-auto' : 'block max-h-full max-w-full object-contain'}
+          loadingHeight="100%" />
+      ))}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ peças ------------------------------------------------------------------ */
+
+function PageImage({ src, index, bg, imgClassName, boxClassName, loadingHeight, eager, onRatio }: {
+  src: string; index: number; bg: Bg; imgClassName: string; boxClassName?: string; loadingHeight: string; eager?: boolean
+  onRatio?: (ratio: number) => void
+}) {
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
-  return (
-    <div className="relative flex items-center justify-center">
-      {state === 'loading' && <div className="absolute inset-0 flex min-h-[40vh] items-center justify-center"><Spinner className="h-6 w-6" /></div>}
-      {state === 'error' ? (
-        <div className="flex min-h-[40vh] w-full flex-col items-center justify-center gap-2 text-sm text-zinc-400" onClick={(e) => e.stopPropagation()}>
-          Falha ao carregar {alt.toLowerCase()}.
-          <button className="btn-secondary" onClick={() => { setState('loading'); setAttempt((a) => a + 1) }}>Tentar novamente</button>
+  const fg = BG[bg].fg
+  if (state === 'error') {
+    return (
+      <div className={cx('relative', boxClassName)}>
+        <div className={cx('flex w-full flex-col items-center justify-center gap-2 text-sm', fg)} style={{ height: loadingHeight }} data-no-gesture>
+          Falha ao carregar a página {index + 1}
+          <button className="btn-secondary" onClick={() => { setState('loading'); setAttempt((a) => a + 1) }}>Tentar de novo</button>
         </div>
-      ) : (
-        <img src={attempt ? `${src}?r=${attempt}` : src} alt={alt} draggable={false} loading={eager ? 'eager' : 'lazy'} decoding="async"
-          onLoad={() => setState('ok')} onError={() => setState('error')} className={cx(className, state === 'loading' && 'min-h-[40vh] opacity-0')} />
+      </div>
+    )
+  }
+  return (
+    <div className={cx('relative', boxClassName)}>
+      {/* enquanto carrega, a imagem ocupa o espaço do marcador (assim o carregamento sob demanda funciona) */}
+      <img
+        src={attempt ? `${src}${src.includes('?') ? '&' : '?'}r=${attempt}` : src} alt={`Página ${index + 1}`} draggable={false}
+        loading={eager ? 'eager' : 'lazy'} decoding="async"
+        onLoad={(e) => {
+          setState('ok')
+          const img = e.currentTarget
+          if (onRatio && img.naturalWidth > 0) onRatio(img.naturalHeight / img.naturalWidth)
+        }}
+        onError={() => setState('error')}
+        className={cx(imgClassName, state === 'loading' && 'opacity-0')}
+        style={state === 'loading' ? { width: '100%', height: loadingHeight } : undefined}
+      />
+      {state === 'loading' && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5">
+          <Spinner className="h-7 w-7" />
+          <span className={cx('text-xs tabular-nums', fg)}>{index + 1}</span>
+        </div>
       )}
     </div>
   )
 }
 
-function EndPanel({ chapter, inline }: { chapter: ReaderChapter; inline?: boolean }) {
+function EndPanel({ chapter, nextLabel, bg, onNext }: { chapter: ReaderChapter; nextLabel?: string; bg: Bg; onNext: () => void }) {
   return (
-    <div className={cx('flex flex-col items-center gap-4 p-10 text-center', inline ? 'w-full' : 'card m-4 max-w-md')} onClick={(e) => e.stopPropagation()}>
-      <p className="text-lg font-semibold">Fim de {chapter.label}</p>
-      <p className="text-sm text-zinc-400">Progresso salvo automaticamente.</p>
-      <div className="flex flex-wrap justify-center gap-2">
-        {chapter.nextChapterId ? (
-          <Link to={`/ler/${chapter.nextChapterId}`} className="btn-primary">Próximo capítulo <ChevronRight className="h-4 w-4" /></Link>
-        ) : <span className="text-sm text-zinc-500">Este é o último capítulo disponível.</span>}
-        <Link to={`/conteudo/${chapter.contentId}`} className="btn-secondary">Voltar ao título</Link>
+    <div className="flex max-w-md flex-col items-center gap-3 p-6 text-center" data-no-gesture>
+      <p className={cx('text-lg font-bold', bg === 'white' ? 'text-black' : 'text-white')}>Fim de {chapter.label}</p>
+      <p className="text-sm text-zinc-500">Marcado como lido.</p>
+      {chapter.nextChapterId ? (
+        <button className="btn-primary h-11 max-w-full px-5" onClick={onNext}>
+          <span className="truncate">{nextLabel ? `Próximo: ${nextLabel}` : 'Próximo capítulo'}</span> <ChevronRight className="h-4 w-4 shrink-0" />
+        </button>
+      ) : <p className="text-sm text-zinc-500">Este é o último capítulo disponível.</p>}
+      <Link to={`/conteudo/${chapter.contentId}`} className="text-sm text-zinc-400 underline-offset-4 hover:text-white hover:underline">Voltar ao título</Link>
+    </div>
+  )
+}
+
+function ChapterList({ chapter, chapters, loading, error, onPick }: {
+  chapter: ReaderChapter; chapters: ChapterView[]; loading: boolean; error: string | null; onPick: (id: string) => void
+}) {
+  const [newestFirst, setNewestFirst] = useState(true)
+  const shown = newestFirst ? [...chapters].reverse() : chapters
+  const currentRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => { currentRef.current?.scrollIntoView({ block: 'center' }) }, [chapters.length, newestFirst])
+  return (
+    <div className="flex max-h-[75vh] flex-col">
+      <div className="flex items-center gap-2 pb-2 pl-5 pr-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[17px] font-bold">Capítulos</p>
+          {!loading && !error && (
+            <p className="truncate text-xs text-zinc-500">{chapters.filter((c) => c.read).length} de {chapters.length} lidos · {chapter.contentTitle}</p>
+          )}
+        </div>
+        <button className="rounded-lg px-3 py-1.5 text-xs text-accent-400 hover:bg-white/5" onClick={() => setNewestFirst((v) => !v)}>
+          {newestFirst ? 'Mais novos primeiro' : 'Mais antigos primeiro'}
+        </button>
       </div>
+      {loading ? (
+        <div className="flex h-48 items-center justify-center"><Spinner className="h-7 w-7" /></div>
+      ) : error ? (
+        <p className="px-5 py-10 text-center text-sm text-zinc-400">{error}</p>
+      ) : (
+        <div className="overflow-y-auto overscroll-contain">
+          {shown.map((c) => {
+            const current = c.id === chapter.chapterId
+            const info = current ? 'Lendo agora' : c.read ? 'Lido'
+              : c.progressPage != null && c.progressPage > 0 && c.pageCount ? `Página ${c.progressPage + 1} de ${c.pageCount}` : null
+            return (
+              <button key={c.id} ref={current ? currentRef : undefined} onClick={() => onPick(c.id)}
+                className={cx('block w-full px-5 py-3 text-left hover:bg-white/5', current && 'bg-accent-600/20')}>
+                <span className={cx('line-clamp-2 text-sm', current ? 'font-bold text-accent-400' : c.read ? 'text-zinc-500' : 'text-white')}>
+                  {c.label}{c.title && c.title !== c.label ? ` · ${c.title}` : ''}
+                </span>
+                {info && <span className="block text-[11px] text-zinc-500">{info}{c.downloaded && !current ? ' · baixado' : ''}</span>}
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
 
-function Option({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{label}</p>
-      <div className="flex gap-1 rounded-lg bg-ink-900 p-1">{children}</div>
-    </div>
+/** Painel que sobe de baixo, como o bottom sheet do app. */
+function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 animate-fade-in" onClick={onClose}>
+      <div className="relative max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border-t border-ink-700 bg-ink-850 pt-3 text-zinc-100 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-zinc-600" />
+        <button className="absolute right-3 top-2 rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Fechar">
+          <X className="h-4 w-4" />
+        </button>
+        {children}
+      </div>
+    </div>,
+    document.body,
   )
 }
 
-function Seg({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function IconButton({ children, onClick, disabled, title }: { children: ReactNode; onClick: () => void; disabled?: boolean; title: string }) {
   return (
-    <button onClick={onClick} className={cx('flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs transition-colors', active ? 'bg-accent-600 text-white' : 'text-zinc-400 hover:text-white')}>
+    <button className="rounded-full p-2.5 text-white hover:bg-white/10 disabled:text-zinc-600 disabled:hover:bg-transparent" onClick={onClick} disabled={disabled} title={title} aria-label={title}>
       {children}
+    </button>
+  )
+}
+
+function Option({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="mb-1.5 text-xs text-zinc-500">{label}</p>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </div>
+  )
+}
+
+function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return <button onClick={onClick} className={cx('chip', active && 'chip-active')}>{children}</button>
+}
+
+function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button className="flex w-full items-center gap-3 py-2 text-left text-sm" role="switch" aria-checked={value} onClick={() => onChange(!value)}>
+      <span className="flex-1">{label}</span>
+      <span className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors', value ? 'bg-accent-600' : 'bg-ink-600')}>
+        <span className={cx('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', value ? 'translate-x-5.5' : 'translate-x-0.5')} />
+      </span>
     </button>
   )
 }

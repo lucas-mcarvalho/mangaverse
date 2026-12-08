@@ -16,6 +16,7 @@ import com.mangaverse.mobile.data.DownloadManager
 import com.mangaverse.mobile.data.PageFetcher
 import com.mangaverse.mobile.data.PageKeyer
 import com.mangaverse.mobile.ext.ExtensionManager
+import com.mangaverse.mobile.notify.Notifications
 import com.mangaverse.mobile.update.AppUpdater
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -36,9 +37,11 @@ class App : Application(), SingletonImageLoader.Factory {
     lateinit var extensions: ExtensionManager
     lateinit var downloads: DownloadManager
     lateinit var updater: AppUpdater
+    lateinit var notifications: Notifications
 
     override fun onCreate() {
         super.onCreate()
+        com.mangaverse.mobile.ui.AppTheme.init(this)
         network = NetworkHelper(this)
 
         // O que as extensões pedem com Injekt.get<…>()
@@ -58,6 +61,9 @@ class App : Application(), SingletonImageLoader.Factory {
         downloads = DownloadManager(this, extensions, scope)
         extensions.init()
         updater = AppUpdater(this, network, scope)
+        notifications = Notifications(this)
+        notifications.createChannels()
+        notifications.schedule()
         updater.checkOnStart()
     }
 

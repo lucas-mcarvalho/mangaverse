@@ -1,13 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Cpu, FolderOpen, Radar, Save } from 'lucide-react'
+import { Bell, Check, Cpu, FolderOpen, Radar, Save } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { MonitorStatus, Settings } from '../api/types'
 import { AdultModeToggle } from '../components/AdultModeToggle'
+import { APP_VERSION } from '../components/AppUpdateBanner'
 import { DirectoryPicker } from '../components/DirectoryPicker'
 import { useToast } from '../components/Toast'
 import { Badge, ErrorState, PageLoader, Spinner, Toggle } from '../components/ui'
+import {
+  loadNotifyPrefs, notificationPermission, requestNotificationPermission, saveNotifyPrefs, showNotification, type NotifyPrefs,
+} from '../lib/browserNotifications'
 import { cx, timeAgo } from '../lib/format'
+import { ACCENTS, BACKGROUNDS, loadTheme, saveTheme, type Theme } from '../lib/theme'
 
 const ADULT_RATINGS = ['erotica', 'pornographic']
 const RATINGS = [
@@ -88,6 +93,14 @@ export default function SettingsPage() {
         </div>
       </Section>
 
+      <Section title="Notificações do navegador" description="Avisos do sistema enquanto houver uma aba do MangaVerse aberta (mesmo minimizada). Valem só para este navegador.">
+        <BrowserNotificationSettings monitorEnabled={form.monitorEnabled} />
+      </Section>
+
+      <Section title="Aparência" description="Cor de destaque e tom de fundo. A mudança vale na hora e fica salva neste navegador.">
+        <AppearanceSettings />
+      </Section>
+
       <Section title="Conteúdo +18" description="Separa completamente o conteúdo adulto do resto do MangaVerse. A mudança vale na hora, sem precisar salvar.">
         <AdultModeToggle />
       </Section>
@@ -138,6 +151,85 @@ export default function SettingsPage() {
 
       <DirectoryPicker open={picker != null} initial={picker === 'comic' ? form.comicLibraryPath : form.mangaLibraryPath} onClose={() => setPicker(null)}
         onSelect={(p) => { set(picker === 'comic' ? { comicLibraryPath: p } : { mangaLibraryPath: p }); setPicker(null) }} />
+    </div>
+  )
+}
+
+function BrowserNotificationSettings({ monitorEnabled }: { monitorEnabled: boolean }) {
+  const toast = useToast()
+  const [prefs, setPrefs] = useState(loadNotifyPrefs)
+  const [permission, setPermission] = useState(notificationPermission)
+  const update = (patch: Partial<NotifyPrefs>) => {
+    const next = { ...prefs, ...patch }
+    setPrefs(next)
+    saveNotifyPrefs(next)
+  }
+  const ask = async () => {
+    const p = await requestNotificationPermission()
+    setPermission(p)
+    if (p === 'granted') showNotification('Notificações ligadas', { body: 'O MangaVerse vai avisar de capítulos novos e de versões novas.' })
+    else if (p === 'denied') toast.error('O navegador bloqueou as notificações. Libere nas permissões do site (ícone ao lado do endereço).')
+  }
+  return (
+    <div className="space-y-3">
+      {permission === 'unsupported' ? (
+        <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
+          Este navegador não permite notificações aqui. Elas só funcionam com o MangaVerse aberto em HTTPS ou em localhost.
+        </p>
+      ) : permission !== 'granted' ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-ink-800 p-3 text-sm">
+          <span className="text-zinc-300">{permission === 'denied' ? 'Notificações bloqueadas pelo navegador. Libere nas permissões do site.' : 'O navegador ainda não deixou o MangaVerse mostrar notificações.'}</span>
+          {permission === 'default' && <button className="btn-primary" onClick={ask}><Bell className="h-4 w-4" /> Permitir notificações</button>}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-ink-800 p-3 text-sm">
+          <span className="text-emerald-300">Notificações permitidas neste navegador.</span>
+          <button className="btn-secondary" onClick={() => showNotification('Teste do MangaVerse', { body: 'As notificações estão funcionando.' })}>Testar</button>
+        </div>
+      )}
+      <div className="flex flex-col gap-2">
+        <Toggle checked={prefs.chapters} onChange={(v) => update({ chapters: v })} label="Capítulos novos dos títulos monitorados" />
+        {prefs.chapters && !monitorEnabled && <p className="text-xs text-amber-300">O monitoramento automático está desligado: ligue-o acima para os capítulos novos serem encontrados.</p>}
+        <Toggle checked={prefs.appUpdates} onChange={(v) => update({ appUpdates: v })} label="Versão nova do MangaVerse (o servidor foi atualizado)" />
+      </div>
+      <p className="text-xs text-zinc-500">Versão em uso: {APP_VERSION}</p>
+    </div>
+  )
+}
+
+function AppearanceSettings() {
+  const [theme, setTheme] = useState(loadTheme)
+  const change = (patch: Partial<Theme>) => {
+    const next = { ...theme, ...patch }
+    setTheme(next)
+    saveTheme(next)
+  }
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2 text-sm">
+        <span>Cor de destaque</span>
+        <div className="flex flex-wrap gap-3">
+          {ACCENTS.map((a) => (
+            <button key={a.id} onClick={() => change({ accent: a.id })} title={a.label} aria-label={a.label}
+              className={cx('flex h-9 w-9 items-center justify-center rounded-full ring-offset-2 ring-offset-ink-850 transition-transform hover:scale-110', theme.accent === a.id && 'ring-2 ring-white')}
+              style={{ background: `linear-gradient(135deg, ${a.c400}, ${a.c600})` }}>
+              {theme.accent === a.id && <Check className="h-4 w-4 text-white" />}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-2 text-sm">
+        <span>Fundo</span>
+        <div className="flex flex-wrap gap-2">
+          {BACKGROUNDS.map((b) => (
+            <button key={b.id} onClick={() => change({ background: b.id })}
+              className={cx('flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors', theme.background === b.id ? 'border-accent-500 text-white' : 'border-ink-600 text-zinc-300 hover:border-ink-500')}>
+              <span className="h-5 w-5 rounded border border-white/20" style={{ background: `linear-gradient(135deg, ${b.ink[900]} 50%, ${b.ink[700]} 50%)` }} />
+              {b.label}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

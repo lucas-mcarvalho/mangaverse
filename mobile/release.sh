@@ -27,5 +27,5 @@ mkdir -p dist
 cp app/build/outputs/apk/release/app-release.apk dist/MangaVerse.apk
 cp dist/MangaVerse.apk "dist/MangaVerse-$version.apk"
 
-gh release create "$tag" "dist/MangaVerse-$version.apk" --title "MangaVerse Android $version" --notes "$notes"
+gh release create "$tag" "dist/MangaVerse-$version.apk" --target "$(git rev-parse HEAD)" --title "MangaVerse Android $version" --notes "$notes"
 echo "Publicado: $tag (versionCode $code)"

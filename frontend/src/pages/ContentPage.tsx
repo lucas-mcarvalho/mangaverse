@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { Category, ChapterView, CheckResult, ContentView, EnqueueResult, LibraryStatus, SearchResponse, Settings } from '../api/types'
 import { ChapterControls, matchesChapter, useChapterControls } from '../components/ChapterControls'
+import { ZoomableCover } from '../components/CoverViewer'
 import { Modal } from '../components/Modal'
 import { TranslationControls } from '../components/TranslationControls'
 import { useToast } from '../components/Toast'
@@ -151,7 +152,7 @@ export default function ContentPage() {
   return (
     <div className="space-y-8">
       <Hero coverUrl={data.coverUrl}>
-        <Cover src={data.coverUrl} alt={data.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
+        <ZoomableCover src={data.coverUrl} alt={data.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="flex flex-wrap gap-1.5">
             <Badge tone={comic ? 'blue' : 'accent'}>{typeLabel[data.type]}</Badge>

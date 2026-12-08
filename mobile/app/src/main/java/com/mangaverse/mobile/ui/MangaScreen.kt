@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,6 +41,25 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.mangaverse.mobile.reader.ZoomState
+import com.mangaverse.mobile.reader.zoomGestures
+import com.mangaverse.mobile.reader.zoomLayer
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material3.Button
@@ -114,6 +134,8 @@ fun MangaScreen(mangaId: Long) {
     // MangaDex: capítulos que só existem no site oficial (MANGA Plus…) e não abrem no app
     var externals by remember { mutableStateOf(emptyMap<Long, String>()) }
     var externalDialog by remember { mutableStateOf<Chapter?>(null) }
+    var coverOpen by remember { mutableStateOf(false) }
+    var chapterQuery by rememberSaveable { mutableStateOf("") }
     val ctx = LocalContext.current
     LaunchedEffect(chapters, source) {
         val chs = chapters
@@ -155,7 +177,15 @@ fun MangaScreen(mangaId: Long) {
     }
     val list = chapters.orEmpty()
     val ordered = remember(list) { readingOrder(list) }
-    val shown = if (newestFirst) ordered.asReversed() else ordered
+    val shown = remember(ordered, newestFirst, chapterQuery) {
+        matchChapters(if (newestFirst) ordered.asReversed() else ordered, chapterQuery)
+    }
+    val searching = chapterQuery.isNotBlank()
+    val listState = rememberLazyListState()
+    // posição do cabeçalho "N capítulo(s)": os itens antes dele variam (aviso, erro, carregando…)
+    val chaptersHeadIndex = 3 + listOf(externals.isNotEmpty(), source == null, refreshing, error != null).count { it }
+    // ao digitar na busca de capítulo, sobe a lista até ela para os resultados aparecerem acima do teclado
+    LaunchedEffect(chapterQuery) { if (chapterQuery.isNotBlank()) listState.animateScrollToItem(chaptersHeadIndex) }
     val queued = remember(queue) { queue.associateBy { it.chapterId } }
     val selecting = selected.isNotEmpty()
 
@@ -219,8 +249,9 @@ fun MangaScreen(mangaId: Long) {
             }
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "header") { Header(m, source?.name ?: app.extensions.sourceName(m.source), source?.lang) }
+        // imePadding: com o teclado aberto (busca de capítulo), a lista encolhe e o campo e os resultados ficam visíveis
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "header") { Header(m, source?.name ?: app.extensions.sourceName(m.source), source?.lang, onCoverClick = { coverOpen = true }) }
             item(key = "actions") {
                 Actions(
                     m, ordered,
@@ -257,9 +288,19 @@ fun MangaScreen(mangaId: Long) {
             }
             item(key = "chapters-head") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${list.size} capítulo(s)", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        if (searching) "${shown.size} de ${list.size} capítulo(s)" else "${list.size} capítulo(s)",
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f),
+                    )
                     IconButton({ newestFirst = !newestFirst }) { Icon(Icons.Default.SwapVert, if (newestFirst) "Mais novos primeiro" else "Mais antigos primeiro") }
                 }
+            }
+            if (list.size > 1) item(key = "chapter-search") { ChapterSearch(chapterQuery) { chapterQuery = it } }
+            if (searching && shown.isEmpty()) item(key = "chapter-none") {
+                Text(
+                    "Nenhum capítulo com “${chapterQuery.trim()}”.", color = Muted, fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+                )
             }
             items(shown, key = { it.id }) { c ->
                 ChapterRow(
@@ -275,6 +316,8 @@ fun MangaScreen(mangaId: Long) {
             }
         }
     }
+
+    if (coverOpen && !m.thumbnailUrl.isNullOrBlank()) CoverViewer(m) { coverOpen = false }
 
     externalDialog?.let { c ->
         val url = externals[c.id].orEmpty()
@@ -309,14 +352,23 @@ private fun ExternalDialog(c: Chapter, url: String, title: String, onSearch: () 
 private fun Set<Long>.toggle(id: Long) = if (id in this) this - id else this + id
 
 @Composable
-private fun Header(m: Manga, sourceName: String, lang: String?) {
+private fun Header(m: Manga, sourceName: String, lang: String?, onCoverClick: () -> Unit) {
     Box(Modifier.fillMaxWidth()) {
         if (!m.thumbnailUrl.isNullOrBlank()) {
             AsyncImage(CoverModel(m.source, m.thumbnailUrl), null, Modifier.matchParentSize().blur(24.dp).alpha(.35f), contentScale = ContentScale.Crop)
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Canvas))))
         Row(Modifier.padding(16.dp)) {
-            Cover(m.source, m.thumbnailUrl, Modifier.width(112.dp))
+            val hasCover = !m.thumbnailUrl.isNullOrBlank()
+            // toque na capa: abre em tela cheia
+            Box(Modifier.width(112.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = hasCover, onClick = onCoverClick)) {
+                Cover(m.source, m.thumbnailUrl, Modifier.fillMaxWidth())
+                if (hasCover) Icon(
+                    Icons.Default.ZoomIn, "Ver a capa", tint = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = .55f)).padding(4.dp).size(16.dp),
+                )
+            }
             Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(m.title, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 val people = listOfNotNull(m.author, m.artist?.takeIf { it != m.author }).filter { it.isNotBlank() }
@@ -436,6 +488,69 @@ private fun ChapterRow(
                 }
             }
             else -> IconButton(onDownload) { Icon(Icons.Outlined.DownloadForOffline, "Baixar", tint = Muted) }
+        }
+    }
+}
+
+/**
+ * Filtra os capítulos pela busca: número exato primeiro, depois os que começam com o que foi digitado ("10" acha 10,
+ * 100, 105…), e por fim os que têm o texto no nome.
+ */
+internal fun matchChapters(list: List<Chapter>, query: String): List<Chapter> {
+    val q = query.trim().replace(',', '.')
+    if (q.isEmpty()) return list
+    val num = q.toFloatOrNull()
+    val exact = if (num != null) list.filter { it.number == num } else emptyList()
+    val prefix = if (num != null) list.filter { it.number >= 0 && it.number != num && it.numberText().startsWith(q) } else emptyList()
+    val taken = (exact + prefix).mapTo(HashSet()) { it.id }
+    val byName = list.filter { it.id !in taken && it.name.contains(q, ignoreCase = true) }
+    return exact + prefix + byName
+}
+
+private fun Chapter.numberText(): String = if (number % 1f == 0f) number.toInt().toString() else number.toString()
+
+@Composable
+private fun ChapterSearch(query: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        query, onChange,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        singleLine = true,
+        placeholder = { Text("Número do capítulo (ex.: 105)", color = Muted) },
+        leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+        trailingIcon = { if (query.isNotEmpty()) IconButton({ onChange(""); focus.clearFocus() }) { Icon(Icons.Default.Close, "Limpar busca") } },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        shape = RoundedCornerShape(12.dp),
+    )
+}
+
+/** Capa em tela cheia: pinça ou toque duplo para zoom, toque simples ou "voltar" para fechar. */
+@Composable
+private fun CoverViewer(m: Manga, onClose: () -> Unit) {
+    val zoom = remember { ZoomState() }
+    val scope = rememberCoroutineScope()
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AsyncImage(
+                CoverModel(m.source, m.thumbnailUrl.orEmpty()), "Capa de ${m.title}",
+                Modifier.fillMaxSize()
+                    .onSizeChanged { zoom.size = it }
+                    .zoomGestures(zoom)
+                    .pointerInput(zoom) {
+                        detectTapGestures(onDoubleTap = { zoom.toggle(scope, it) }, onTap = { if (!zoom.zoomed) onClose() })
+                    }
+                    .zoomLayer(zoom),
+                contentScale = ContentScale.Fit,
+            )
+            Row(
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .7f), Color.Transparent)))
+                    .statusBarsPadding().padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(m.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                IconButton(onClose) { Icon(Icons.Default.Close, "Fechar", tint = Color.White) }
+            }
         }
     }
 }

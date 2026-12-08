@@ -5,8 +5,9 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { ContentView, RemoteChapter, RemoteTitleView } from '../api/types'
 import { ChapterControls, matchesChapter, useChapterControls } from '../components/ChapterControls'
+import { ZoomableCover } from '../components/CoverViewer'
 import { useToast } from '../components/Toast'
-import { Badge, Cover, EmptyState, ErrorState, PageLoader, Spinner } from '../components/ui'
+import { Badge, EmptyState, ErrorState, PageLoader, Spinner } from '../components/ui'
 import { groupByVolume } from '../lib/chapters'
 import { cx, formatDate, languageLabel, publicationLabel, typeLabel } from '../lib/format'
 
@@ -55,7 +56,7 @@ export default function RemoteTitlePage() {
   return (
     <div className="space-y-8">
       <Hero coverUrl={d.coverUrl}>
-        <Cover src={d.coverUrl} alt={d.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
+        <ZoomableCover src={d.coverUrl} alt={d.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap gap-1.5">
             {d.type && <Badge tone={d.type === 'COMIC' ? 'blue' : 'accent'}>{typeLabel[d.type]}</Badge>}

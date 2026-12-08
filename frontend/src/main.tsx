@@ -7,6 +7,10 @@ import App from './App'
 import { AuthProvider } from './hooks/useAuth'
 import { ToastProvider } from './components/Toast'
 import './index.css'
+import { applyTheme, loadTheme } from './lib/theme'
+
+// cores escolhidas em Configurações → Aparência, antes do primeiro desenho da página
+applyTheme(loadTheme())
 
 const queryClient = new QueryClient({
   defaultOptions: {

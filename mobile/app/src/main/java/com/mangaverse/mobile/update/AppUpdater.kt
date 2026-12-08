@@ -120,7 +120,60 @@ class AppUpdater(private val context: Context, private val network: NetworkHelpe
         if (_state.value !is State.Downloading && _state.value !is State.Installing) _state.value = State.Idle
     }
 
-    private suspend fun latestRelease(): AppRelease? {
+    /**
+     * Release mais nova. Usa a API do GitHub; se ela recusar (sem login o limite é de 60 consultas por hora por IP,
+     * dividido por todos os aparelhos da mesma rede) ou falhar, lê o feed público de releases, que não tem esse limite.
+     */
+    private suspend fun latestRelease(): AppRelease? =
+        try {
+            latestFromApi()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(TAG, "API do GitHub falhou; usando o feed de releases", e)
+            try {
+                latestFromFeed()
+            } catch (feedError: Exception) {
+                if (feedError is kotlinx.coroutines.CancellationException) throw feedError
+                e.addSuppressed(feedError)
+                throw e
+            }
+        }
+
+    /**
+     * Feed Atom das releases (github.com/…/releases.atom). Não traz os anexos, então só vale para as tags do app
+     * ("mobile-v2.5"), cujo APK o release.sh sempre publica como "MangaVerse-<versão>.apk".
+     */
+    private suspend fun latestFromFeed(): AppRelease? {
+        val repo = BuildConfig.UPDATE_REPO
+        val text = network.client.newCall(GET("https://github.com/$repo/releases.atom", cache = CacheControl.FORCE_NETWORK))
+            .awaitSuccess().use { it.body.string() }
+        val doc = org.jsoup.Jsoup.parse(text, "", org.jsoup.parser.Parser.xmlParser())
+        return doc.select("entry").mapNotNull { e ->
+            val page = e.selectFirst("link")?.attr("href").orEmpty()
+            val tag = page.substringAfter("/releases/tag/", "")
+            if (!tag.startsWith("mobile-v")) return@mapNotNull null
+            val version = versionOf(tag)
+            if (version.isBlank()) return@mapNotNull null
+            AppRelease(
+                version, htmlToText(e.selectFirst("content")?.text().orEmpty()),
+                "https://github.com/$repo/releases/download/$tag/MangaVerse-$version.apk", 0, page,
+            )
+        }.maxWithOrNull { a, b -> compareVersions(a.version, b.version) }
+    }
+
+    /** Notas em HTML (do feed) → texto simples, com "•" nos itens de lista. */
+    private fun htmlToText(html: String): String {
+        val doc = org.jsoup.Jsoup.parseBodyFragment(html)
+        doc.select("li").forEach { it.prepend("• ") }
+        doc.select("p, li, h1, h2, h3, br").forEach { it.after("\n") }
+        val settings = org.jsoup.nodes.Document.OutputSettings().prettyPrint(false)
+        val withBreaks = doc.outputSettings(settings).body().html()
+        return org.jsoup.Jsoup.clean(withBreaks, "", org.jsoup.safety.Safelist.none(), settings)
+            .let { org.jsoup.parser.Parser.unescapeEntities(it, false) }
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    }
+
+    private suspend fun latestFromApi(): AppRelease? {
         val url = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=15"
         val headers = Headers.headersOf("Accept", "application/vnd.github+json", "X-GitHub-Api-Version", "2022-11-28")
         val text = network.client.newCall(GET(url, headers, CacheControl.FORCE_NETWORK)).awaitSuccess().use { it.body.string() }

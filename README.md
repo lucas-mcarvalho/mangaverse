@@ -56,7 +56,7 @@ Todas as fases planejadas foram implementadas e verificadas contra serviços rea
 | 3 — Pesquisa | ✅ Concluída | Pesquisa global paralela, agregação, deduplicação, prioridade pt-BR, filtros por tipo, página de detalhes |
 | 4 — Biblioteca | ✅ Concluída | Adicionar/remover, status de leitura, favoritos, categorias, importação de arquivos locais |
 | 5 — Downloads | ✅ Concluída | Fila persistente, concorrência configurável, pausa/retomada, cancelamento, retry, verificação de integridade, CBZ com `ComicInfo.xml` |
-| 6 — Leitor | ✅ Concluída | Vertical, página única, página dupla, RTL, zoom, tela cheia, teclado, toque, progresso automático |
+| 6 — Leitor | ✅ Concluída | Rolagem contínua, esq./dir., dir./esq. e páginas na vertical (como no app), página dupla, zoom, lista de capítulos, tela cheia, teclado, toque, progresso automático |
 | 7 — Automação | ✅ Concluída | Monitoramento agendado, notificações, download automático opcional |
 | 8 — Refinamento | ✅ Concluída | Interface responsiva, estados de carregamento/erro, testes, documentação |
 
@@ -323,8 +323,12 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
    Em cada fonte dá para definir o **tipo** (Automático, Mangá, Manhwa, Manhua ou HQ). Extensões de HQ conhecidas,
    como o HQ Now!, já entram como HQ: os títulos aparecem no filtro "HQ", usam "Edição" e são baixados em `HQs/`.
 3. **Pesquisa global**: digite, por exemplo, *Solo Leveling* ou *Batman Absolute*. Cada resultado mostra
-   de quais fontes veio; resultados com tradução pt-BR aparecem primeiro. No seletor **Fonte**, escolha
-   uma fonte habilitada para pesquisar apenas nela; também há um atalho de pesquisa na lista de fontes instaladas.
+   de quais fontes veio; resultados com tradução pt-BR aparecem primeiro. Em **Fontes: todas** escolha em quais
+   fontes pesquisar (atalhos *Todas*, *Sem +18*, *Só +18* e *Só PT-BR*; a escolha fica salva no navegador). Com o
+   modo +18 ligado, o filtro **Tudo / Sem +18 / Só +18** fica ao lado da busca e as fontes e resultados adultos ganham
+   o selo 18+. Também há um atalho para pesquisar numa fonte só na lista de fontes instaladas. Abrir um resultado e
+   voltar mostra os mesmos resultados, na mesma rolagem, sem consultar as fontes de novo (por 30 minutos); as
+   pesquisas recentes aparecem com a busca vazia.
    A seleção é aplicada antes do limite de fontes do Suwayomi, permitindo consultar uma fonte que ficaria
    de fora da pesquisa global por prioridade. Para Read Comics Online e ComicHubFree, procure as extensões
    no idioma **Inglês**, instale/atualize e confira se a fonte está habilitada e com o tipo **HQ**.
@@ -336,16 +340,38 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
 6. Na página do título: **Ler**, baixar capítulos individuais, por seleção, por volume ou *Baixar faltantes*.
 7. Ative **Monitorar novas edições** e, se quiser, **Baixar automaticamente** (exige também a opção
    global em Configurações).
-8. Já tem arquivos? **Minha Biblioteca → Importar arquivos locais** e escolha a pasta.
-9. Na lista de capítulos, use a **busca** (número como `105` ou `cap 105`, ou parte do título/grupo) e alterne entre
+8. **Notificações**: além do sino no topo, o navegador pode avisar de capítulos novos dos títulos monitorados e de
+   versão nova do MangaVerse (quando o servidor é atualizado aparece também uma faixa com *Recarregar*). Ligue em
+   **Configurações → Notificações do navegador**. Funciona com uma aba aberta, mesmo minimizada, e o navegador só
+   permite notificações em HTTPS ou em `localhost`.
+9. **Configurações → Aparência**: 8 cores de destaque e 3 tons de fundo (escuro, AMOLED, azul-noite), as mesmas do
+   app Android. Na página do título, clique na capa para vê-la em tela cheia com zoom.
+10. Já tem arquivos? **Minha Biblioteca → Importar arquivos locais** e escolha a pasta.
+11. Na lista de capítulos, use a **busca** (número como `105` ou `cap 105`, ou parte do título/grupo) e alterne entre
    **mais antigos** e **mais recentes primeiro** — a ordem escolhida é lembrada.
-10. Faltando capítulos? Na página do título, **Encontrar mais fontes** procura a mesma obra nas outras
+12. Faltando capítulos? Na página do título, **Encontrar mais fontes** procura a mesma obra nas outras
    fontes habilitadas e vincula as que trazem capítulos legíveis que você ainda não tem. Por padrão a lista mostra
    **uma versão por capítulo** (baixada > legível no idioma preferido > legível em outro idioma > link oficial).
 
-Atalhos do leitor: `←`/`→` navegam (respeitando a direção), `F` tela cheia, `+`/`−`/`0` zoom,
-`N`/`P` próximo/anterior capítulo, `Esc` volta. No celular: deslize para os lados ou toque nas
-laterais; toque no centro para mostrar/ocultar os controles.
+**Leitor** (igual ao do app Android):
+
+- Modos **rolagem contínua** (webtoon), **esquerda → direita**, **direita → esquerda** e **páginas na vertical**, no
+  botão de modo da barra de cima. O modo fica salvo por título; nos ajustes dá para fixar o modo dos títulos novos. No
+  automático, o modo vem do tipo (manhwa na rolagem contínua, HQ da esquerda para a direita, mangá da direita para a
+  esquerda) e tiras longas passam sozinhas para a rolagem contínua.
+- As páginas deslizam ao virar: arraste, toque/clique nas bordas ou use o teclado.
+- **Zoom**: roda do mouse sobre a página (nos modos paginados) ou sobre a lupa da barra de cima, `Ctrl` + roda, pinça,
+  toque/clique duplo ou `+`/`−`/`0`. Com zoom, arraste para mover a página.
+- Barra de baixo com a página atual, controle de página, capítulo anterior/próximo e a **lista de capítulos** (também
+  na tecla `C`), que mostra o que já foi lido e onde você parou.
+- Os controles ficam **sempre visíveis**; o botão de olho na barra de cima faz com que sumam sozinhos (mexer o mouse ou
+  tocar no centro mostra de novo).
+- Ajustes: fundo preto/cinza/branco, duas páginas lado a lado, página cabendo na tela ou ocupando a largura, largura
+  da rolagem contínua, espaço entre páginas, toques nas bordas, tela ligada e número da página.
+- Pré-carrega as próximas páginas e o começo do próximo capítulo; ao terminar, o capítulo é marcado como lido.
+
+Atalhos: `←`/`→` navegam (respeitando a direção), `Espaço`/`PgDn` avançam, `F` tela cheia, `+`/`−`/`0` zoom,
+`C` capítulos, `N`/`P` próximo/anterior capítulo, `Esc` volta.
 
 ### Comunidades de HQs em PT-BR
 

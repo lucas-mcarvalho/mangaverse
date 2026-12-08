@@ -1,6 +1,15 @@
 package com.mangaverse.mobile.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,6 +43,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import com.mangaverse.mobile.notify.Notifications
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,7 +167,20 @@ fun SettingsScreen() {
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas),
         )
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Atualizações do app", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            AppearanceSettings()
+
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { nav.guide() }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, null, tint = AccentLight)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("Guia do app", fontWeight = FontWeight.SemiBold)
+                    Text("Como instalar fontes, pesquisar, ler, baixar e usar a biblioteca.", color = Muted, fontSize = 12.sp)
+                }
+            }
+
+            Text("Atualizações do app", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
                 Text("MangaVerse ${updater.currentVersion}", fontWeight = FontWeight.SemiBold)
                 val status = when (val s = state) {
@@ -186,6 +214,8 @@ fun SettingsScreen() {
                 settings.autoInstall, enabled = settings.checkOnStart,
             ) { updater.updateSettings(settings.copy(autoInstall = it)) }
 
+            NotificationSettings()
+
             Text("Conteúdo", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { nav.extensions() }.padding(14.dp),
@@ -200,6 +230,87 @@ fun SettingsScreen() {
                 }
             }
         }
+    }
+}
+
+/** Cor de destaque e tom do fundo; mudam o app inteiro na hora. */
+@Composable
+private fun AppearanceSettings() {
+    Text("Aparência", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
+        Text("Cor do tema", fontWeight = FontWeight.SemiBold)
+        Text("Botões, abas, barras de progresso e destaques.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
+        AccentSwatches(Modifier.fillMaxWidth())
+        Text("Fundo", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BackgroundTone.entries.forEach { b ->
+                val selected = AppTheme.background == b
+                // amostra do fundo: o tom da tela com um "cartão" por cima
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(b.canvas)
+                        .border(2.dp, if (selected) AccentLight else b.line, RoundedCornerShape(10.dp))
+                        .clickable { AppTheme.updateBackground(b) }.padding(8.dp),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp)).background(b.surface2))
+                    Text(b.label, fontSize = 12.sp, maxLines = 1, color = if (selected) Color.White else Muted, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Avisos de capítulos novos (biblioteca) e de versão nova do app, verificados de tempos em tempos com o app fechado. */
+@Composable
+private fun NotificationSettings() {
+    val ctx = LocalContext.current
+    val notifications = ctx.app.notifications
+    val settings by notifications.settings.collectAsState()
+    // relê a permissão quando a tela volta (o usuário pode ter mudado nos ajustes do Android)
+    var allowed by remember { mutableStateOf(notifications.canNotify()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        allowed = notifications.canNotify()
+        onPauseOrDispose { }
+    }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = notifications.canNotify() }
+
+    Text("Notificações", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
+    if (!allowed) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
+            Text("Notificações bloqueadas", fontWeight = FontWeight.SemiBold)
+            Text("Permita as notificações do MangaVerse para receber os avisos abaixo.", color = Muted, fontSize = 12.sp)
+            OutlinedButton(
+                {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                        !notifications.askedPermissionTwice
+                    ) {
+                        notifications.askedPermissionTwice = true
+                        askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+                Modifier.padding(top = 8.dp),
+            ) { Text("Permitir notificações") }
+        }
+    }
+    ToggleRow(
+        "Capítulos novos", "Avisa quando sai capítulo novo de um título da sua biblioteca.", settings.chapters,
+    ) { notifications.updateSettings(settings.copy(chapters = it)) }
+    ToggleRow(
+        "Versão nova do app", "Avisa quando há uma atualização do MangaVerse nas Releases do GitHub.", settings.appUpdates,
+    ) { notifications.updateSettings(settings.copy(appUpdates = it)) }
+    Column {
+        Text("Procurar a cada", color = if (settings.chapters || settings.appUpdates) Color.Unspecified else Muted)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Notifications.INTERVALS.forEach { h ->
+                Pill("$h h", settings.intervalHours == h) { notifications.updateSettings(settings.copy(intervalHours = h)) }
+            }
+        }
+        Text("Só com internet. O Android pode adiar um pouco para economizar bateria.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
