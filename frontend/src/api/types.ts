@@ -177,3 +177,20 @@ export interface SourceRankingRow {
   evaluatedAt: string; installedByHunt: boolean; linked: boolean; installed: boolean; canUninstall: boolean
 }
 export interface SourceHuntResponse { hunt: SourceHuntView | null; ranking: SourceRankingRow[] }
+
+export interface ExtensionSearchView {
+  id: string; query: string; candidateLimit: number; status: SourceHuntStatus; total: number; done: number
+  currentSource: string | null; log: string[]; error: string | null; createdAt: string; startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface ExtensionSearchRow {
+  id: string; providerCode: string; externalId: string; pkgName: string | null; extensionName: string | null
+  iconUrl: string | null; sourceName: string | null; language: string | null; remoteTitle: string | null
+  coverUrl: string | null; matchScore: number; exact: boolean; score: number; coverageScore: number
+  freshnessScore: number; pageTestScore: number; languageScore: number; latencyScore: number; chapterCount: number
+  lastChapter: number | null; lastUpdate: string | null; pageTestOk: boolean; pageTestError: string | null
+  latencyMs: number | null; wasInstalled: boolean; installed: boolean; evaluatedAt: string
+}
+
+export interface ExtensionSearchResponse { search: ExtensionSearchView | null; results: ExtensionSearchRow[] }

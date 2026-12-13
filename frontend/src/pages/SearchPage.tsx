@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Clock, History, Search, SlidersHorizontal, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, History, ScanSearch, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
@@ -133,6 +133,9 @@ export default function SearchPage() {
           <SlidersHorizontal className="h-3.5 w-3.5" /> {label}
         </button>
         {(single || selected.length > 0) && <button className="chip" onClick={() => choose([])}><X className="h-3 w-3" /> Usar todas</button>}
+        <Link className="chip" to={`/buscar-em-extensoes${q ? `?q=${encodeURIComponent(q)}` : ''}`} title="Procura também nas extensões ainda não instaladas e ordena pela qualidade de leitura">
+          <ScanSearch className="h-3.5 w-3.5" /> Buscar em todas as extensões
+        </Link>
         {adultMode && adultCodes.size > 0 && !single && (
           <div className="flex rounded-full border border-ink-600 p-0.5 text-xs" role="group" aria-label="Conteúdo +18">
             {([['all', 'Tudo'], ['no-adult', 'Sem +18'], ['only-adult', 'Só +18']] as const).map(([f, text]) => (
@@ -194,7 +197,8 @@ export default function SearchPage() {
       )}
       {error && <ErrorState message={errorMessage(error)} onRetry={refetch} />}
       {data && !isFetching && data.results.length === 0 && (
-        <EmptyState title="Nenhum resultado" description="Tente outro nome, um título alternativo, outras fontes, ou habilite mais fontes em Fontes e extensões." />
+        <EmptyState title="Nenhum resultado" description="Tente outro nome, um título alternativo, outras fontes, ou procure nas extensões que você ainda não instalou."
+          action={<Link className="btn-primary" to={`/buscar-em-extensoes?q=${encodeURIComponent(q)}`}><ScanSearch className="h-4 w-4" /> Buscar em todas as extensões</Link>} />
       )}
       {data && data.results.length > 0 && (
         <div className={cx('grid gap-4 md:grid-cols-2 2xl:grid-cols-3', isFetching && 'opacity-60')}>
