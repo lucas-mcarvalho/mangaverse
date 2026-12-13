@@ -306,6 +306,10 @@ Todas as credenciais vêm de variáveis de ambiente (nunca do código). Principa
 | `SUWAYOMI_URL` | `http://localhost:4567` | Endereço do Suwayomi |
 | `SUWAYOMI_USERNAME` / `_PASSWORD` | *(vazio)* | Se o Suwayomi usar autenticação básica |
 | `SUWAYOMI_MAX_SOURCES_PER_SEARCH` | `16` | Máximo de fontes do Suwayomi consultadas por pesquisa (as excedentes aparecem como "não consultada") |
+| `MANGAVERSE_SOURCE_HUNT_MAX_CANDIDATES` | `30` | Extensões não instaladas testadas por caçada ("Caçar a melhor fonte") |
+| `MANGAVERSE_SOURCE_HUNT_TIMEOUT` | `45s` | Tempo máximo por fonte na caçada (instalar, pesquisar e testar a leitura) |
+| `MANGAVERSE_SOURCE_HUNT_CONCURRENCY` | `1` | Fontes testadas ao mesmo tempo (1 ou 2) |
+| `MANGAVERSE_SOURCE_HUNT_MIN_SCORE` | `40` | Nota mínima (0–100) para uma extensão testada continuar instalada |
 | `MANGADEX_ENABLED`, `COMICVINE_ENABLED`, `SUWAYOMI_ENABLED` | `true` | Liga/desliga integrações |
 | `LOG_FORMAT` | *(texto)* | `ecs`, `logstash` ou `gelf` para logs estruturados |
 
@@ -505,6 +509,40 @@ correta; a inclusão do serviço não garante acesso a cada site.
 Referências: [Compose oficial do Suwayomi](https://github.com/Suwayomi/Suwayomi-Server-docker/blob/main/docker-compose.yml)
 e [variáveis do contêiner](https://github.com/Suwayomi/Suwayomi-Server-docker#environment-variables).
 
+#### Caçador de fontes e nota de qualidade
+
+Na página do título, **Caçar a melhor fonte** procura a obra em todas as fontes e monta um ranking de qualidade:
+
+1. Pesquisa o título nas fontes já instaladas.
+2. Testa extensões **ainda não instaladas** do repositório: primeiro as dos seus idiomas (pt-BR antes), depois as
+   multilíngues. Pula as obsoletas e, com o modo +18 desligado, as adultas. Para HQs, as extensões de HQ vêm primeiro;
+   para mangás e manhwas elas ficam de fora. Cada uma é instalada temporariamente, pesquisada pelo título principal e
+   pelos alternativos, e a obra é confirmada pelo nome (mesma regra de "Encontrar mais fontes").
+3. Avalia cada fonte que tem a obra e dá uma **nota de 0 a 100**:
+
+| Componente | Pontos | Como é medido |
+|---|---|---|
+| Cobertura | 40 | Último capítulo vs. o maior conhecido entre todas as fontes (25) e nº de capítulos legíveis vs. a fonte mais completa (15) |
+| Atualização | 20 | Dias desde o capítulo mais recente (obra concluída que tem o último capítulo não perde pontos) |
+| Teste de leitura | 15 | Busca as páginas do último capítulo e **baixa de fato a 1ª imagem** pelo mesmo caminho do leitor: precisa responder 200, ser imagem e ter mais de 5 KB |
+| Idioma | 15 | 15 para o 1º idioma das Configurações, 8 para o 2º, 4 para os demais |
+| Velocidade | 10 | Tempo médio de resposta |
+
+Se o teste de leitura falhar, a nota fica **no máximo 20** e o motivo aparece no ranking (Cloudflare, tempo esgotado,
+404, imagem vazia…). Avaliações com menos de 24 h são reaproveitadas.
+
+Extensões testadas com nota baixa ou sem a obra são desinstaladas. As boas **continuam instaladas, mas nada é
+vinculado sozinho**: no ranking, **Usar esta fonte** vincula a escolhida, e as reprovadas que nenhum título usa têm
+**Desinstalar**. Extensões que já estavam instaladas antes da caçada nunca são removidas.
+
+A caçada roda em segundo plano, uma por vez, com 1–2 fontes em paralelo e tempo limite por fonte (veja as variáveis
+`MANGAVERSE_SOURCE_HUNT_*`). Dá para cancelar a qualquer momento: as extensões temporárias são desinstaladas. Se o
+backend reiniciar no meio, a caçada é marcada como cancelada e a limpeza acontece na inicialização.
+
+**Encontrar mais fontes** também passou a usar o teste de leitura: só vincula fontes cuja leitura funcionou.
+
+O app Android tem o mesmo caçador (menu ⋮ da página do título), com a mesma nota.
+
 #### Integração
 
 Detalhes em [`docs/suwayomi-schema.md`](docs/suwayomi-schema.md). O backend **não executa APKs**: ele só
@@ -586,7 +624,7 @@ cd backend
 ./mvnw test
 ```
 
-66 testes (JUnit 5 + AssertJ + Mockito). Os de integração usam **Testcontainers** com PostgreSQL 16
+118 testes (JUnit 5 + AssertJ + Mockito). Os de integração usam **Testcontainers** com PostgreSQL 16
 real e as migrations Flyway, portanto exigem Docker em execução. Nenhum teste acessa sites externos:
 os provedores são exercitados com respostas HTTP simuladas.
 
@@ -597,12 +635,16 @@ os provedores são exercitados com respostas HTTP simuladas.
 | Provedores com mocks (MangaDex, Comic Vine, Suwayomi) | `MangaDexProviderTest`, `ComicVineProviderTest`, `SuwayomiProviderTest` |
 | Downloads (CBZ, fila, duplicidade, falha/retry, pausa, adoção de arquivo) | `DownloadIntegrationTest` |
 | Monitoramento, notificações, download automático, vínculo com capítulo local | `MonitorIntegrationTest` |
-| Busca de fontes extras para lacunas (MANGA Plus), sem duplicar origem | `SourceFinderIntegrationTest` |
+| Busca de fontes extras para lacunas (MANGA Plus), sem duplicar origem, só com leitura funcionando | `SourceFinderIntegrationTest`, `SourceFinderServiceTest` |
+| Nota de qualidade, teste real de leitura e seleção de extensões | `SourceScoreTest`, `SourceEvaluatorTest`, `SourceHunterServiceTest` |
+| Caçada com Suwayomi simulado (instalar/desinstalar, cancelar, +18, reinício) | `SourceHuntIntegrationTest` |
 | Progresso de leitura e capítulo seguinte | `ReadingProgressIntegrationTest` |
 | Leitura de CBZ, pasta, PDF, integridade do CBZ, CBR | `ArchiveReadersTest`, `LocalImportIntegrationTest` |
 | Path traversal, Zip Slip, symlinks, SSRF, autenticação e CSRF | `PathGuardTest`, `SecurityAndApiIntegrationTest` |
 
 Frontend: `cd frontend && npm run build` (inclui checagem de tipos `tsc`).
+
+App Android: `cd mobile && ./gradlew :app:testDebugUnitTest` (nota do caçador de fontes).
 
 ---
 
@@ -624,7 +666,8 @@ Todas sob `/api`, autenticadas (exceto login/csrf). Respostas de erro seguem `Pr
 | GET | `/contents/{id}` · `/contents/{id}/cover` · `/contents/{id}/continue` | Título da biblioteca |
 | POST/DELETE | `/contents/{id}/sources` | Vincular/desvincular fonte (ex.: Comic Vine) |
 | POST | `/contents/{id}/refresh` · `/contents/{id}/chapters/read` | Atualizar capítulos / marcar lidos |
-| POST | `/contents/{id}/find-sources` | Procurar e vincular a mesma obra em outras fontes |
+| POST | `/contents/{id}/find-sources` | Procurar e vincular a mesma obra em outras fontes (só as que passam no teste de leitura) |
+| POST/GET/DELETE | `/contents/{id}/source-hunt` | Caçador de fontes: iniciar, ver progresso e ranking, cancelar |
 | GET | `/reader/chapters/{id}` · `/reader/chapters/{id}/pages/{n}` | Leitor |
 | PUT | `/reader/chapters/{id}/progress` | Salvar progresso |
 | GET/POST | `/downloads`, `/downloads/summary`, `/downloads/content/{contentId}` | Fila de downloads |

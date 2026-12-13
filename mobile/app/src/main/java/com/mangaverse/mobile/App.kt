@@ -15,6 +15,7 @@ import com.mangaverse.mobile.data.Db
 import com.mangaverse.mobile.data.DownloadManager
 import com.mangaverse.mobile.data.PageFetcher
 import com.mangaverse.mobile.data.PageKeyer
+import com.mangaverse.mobile.data.SourceHunter
 import com.mangaverse.mobile.ext.ExtensionManager
 import com.mangaverse.mobile.notify.Notifications
 import com.mangaverse.mobile.update.AppUpdater
@@ -23,6 +24,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.Path.Companion.toOkioPath
@@ -38,6 +40,7 @@ class App : Application(), SingletonImageLoader.Factory {
     lateinit var downloads: DownloadManager
     lateinit var updater: AppUpdater
     lateinit var notifications: Notifications
+    lateinit var hunter: SourceHunter
 
     override fun onCreate() {
         super.onCreate()
@@ -60,6 +63,9 @@ class App : Application(), SingletonImageLoader.Factory {
         extensions = ExtensionManager(this, network, scope)
         downloads = DownloadManager(this, extensions, scope)
         extensions.init()
+        hunter = SourceHunter(this)
+        // caçada interrompida (app fechado no meio): remove as extensões que ela instalou só para testar
+        scope.launch { runCatching { hunter.cleanupLeftovers() } }
         updater = AppUpdater(this, network, scope)
         notifications = Notifications(this)
         notifications.createChannels()

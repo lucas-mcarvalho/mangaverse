@@ -30,9 +30,16 @@ public class FakeProvider implements ContentProvider {
     public final List<RemoteChapter> chapters = new ArrayList<>();
     public int pagesPerChapter = 3;
     public volatile boolean failPages;
+    /** Devolve imagens minúsculas (reprovam no teste de leitura do caçador de fontes). */
+    public volatile boolean tinyPages;
+    /** Se definido, a pesquisa espera por ele (para testar cancelamento no meio da caçada). */
+    public volatile java.util.concurrent.CountDownLatch searchGate;
+    public final AtomicInteger searches = new AtomicInteger();
     public final AtomicInteger pageFetches = new AtomicInteger();
     public String searchId = "t1";
     public String searchTitle = "Título Falso";
+    /** Títulos alternativos informados nos detalhes. */
+    public List<String> altTitles = List.of();
 
     public FakeProvider(String code) {
         this.code = code;
@@ -53,12 +60,21 @@ public class FakeProvider implements ContentProvider {
 
     @Override
     public List<RemoteTitle> search(SearchQuery query) {
+        searches.incrementAndGet();
+        if (searchGate != null) {
+            try {
+                searchGate.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ProviderException(code, "Pesquisa interrompida");
+            }
+        }
         return List.of(new RemoteTitle(code, "Fake " + code, searchId, searchTitle, List.of(), null, null, ContentType.MANGA, Set.of("pt-br"), null, null, null, null));
     }
 
     @Override
     public RemoteTitleDetails getDetails(String externalId) {
-        return new RemoteTitleDetails(code, externalId, "Título " + externalId, List.of(), "Sinopse", null, ContentType.MANGA,
+        return new RemoteTitleDetails(code, externalId, "Título " + externalId, altTitles, "Sinopse", null, ContentType.MANGA,
                 List.of("Autor"), List.of(), null, List.of("Ação"), List.of(), Set.of("pt-br"), "ja", "ongoing", 2020, null);
     }
 
@@ -89,7 +105,16 @@ public class FakeProvider implements ContentProvider {
         }
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            ImageIO.write(new BufferedImage(10 + page.index(), 10, BufferedImage.TYPE_INT_RGB), "png", out);
+            // Ruído não comprime: a página passa de 5 KB, como uma página real
+            int size = tinyPages ? 10 : 60;
+            BufferedImage img = new BufferedImage(size + page.index(), size, BufferedImage.TYPE_INT_RGB);
+            java.util.Random random = new java.util.Random(page.index());
+            for (int x = 0; x < img.getWidth(); x++) {
+                for (int y = 0; y < img.getHeight(); y++) {
+                    img.setRGB(x, y, random.nextInt(0xFFFFFF));
+                }
+            }
+            ImageIO.write(img, "png", out);
             return new FetchedImage(out.toByteArray(), "image/png");
         } catch (IOException e) {
             throw new IllegalStateException(e);

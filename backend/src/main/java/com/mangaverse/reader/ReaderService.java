@@ -285,20 +285,23 @@ public class ReaderService {
         if (candidates.isEmpty()) {
             return null;
         }
-        // Mantém a fonte escolhida: idioma/grupo iguais não identificam o mesmo provedor.
+        // Mantém a fonte escolhida: idioma/grupo iguais não identificam o mesmo provedor. Dentro da mesma fonte
+        // (ex.: MangaDex com pt-br e en) continua valendo a preferência por idioma e grupo.
+        List<Chapter> pool = candidates;
         if (current.getSource() != null) {
-            var sameSource = candidates.stream()
+            List<Chapter> sameSource = candidates.stream()
                     .filter(c -> c.getSource() != null && Objects.equals(c.getSource().getId(), current.getSource().getId()))
-                    .findFirst();
-            if (sameSource.isPresent()) {
-                return sameSource.get().getId().toString();
+                    .toList();
+            if (!sameSource.isEmpty()) {
+                pool = sameSource;
             }
         }
-        return candidates.stream()
+        List<Chapter> options = pool;
+        return options.stream()
                 .filter(c -> Objects.equals(c.getLanguage(), current.getLanguage()) && Objects.equals(c.getScanlator(), current.getScanlator()))
                 .findFirst()
-                .or(() -> candidates.stream().filter(c -> Objects.equals(c.getLanguage(), current.getLanguage())).findFirst())
-                .orElse(candidates.get(0)).getId().toString();
+                .or(() -> options.stream().filter(c -> Objects.equals(c.getLanguage(), current.getLanguage())).findFirst())
+                .orElse(options.get(0)).getId().toString();
     }
 
     private record ChapterInfo(UUID contentId, String contentTitle, ContentType type, String label, String title,

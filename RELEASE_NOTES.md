@@ -1,5 +1,36 @@
 # Notas de versão
 
+## 2026-12-13 — Caçador de fontes com nota de qualidade (web 0.6.0, Android 2.6)
+
+### Novidades
+
+- **Caçar a melhor fonte.** Na página do título (web: ao lado de "Encontrar mais fontes"; Android: menu ⋮), o
+  MangaVerse procura a obra nas fontes instaladas e **testa extensões ainda não instaladas** do repositório Keiyoushi,
+  nos seus idiomas (pt-BR primeiro). Sem modo +18, extensões adultas ficam de fora. Mostra o progresso ao vivo e pode
+  ser cancelada.
+- **Nota de 0 a 100 por fonte**, com um **teste real de leitura**: a 1ª página do último capítulo é baixada de verdade.
+  A nota soma cobertura (40), atualização (20), leitura (15), idioma (15) e velocidade (10). Se a leitura falhar, a
+  nota fica no máximo 20 e o motivo aparece (Cloudflare, tempo esgotado, 404, imagem vazia…).
+- **Ranking para escolher.** As extensões boas ficam instaladas, mas nada é trocado sozinho: **Usar esta fonte**
+  vincula (web) ou migra o título com os capítulos lidos (Android). As reprovadas têm **Desinstalar**. As sem a obra ou
+  com nota baixa são removidas automaticamente; as que você já tinha nunca são removidas.
+- **Encontrar mais fontes** agora só vincula fontes cuja leitura funcionou e reconhece a obra também pelos títulos
+  alternativos.
+
+### Correções
+
+- Leitor web: o próximo capítulo volta a preferir o mesmo idioma quando a mesma fonte tem várias versões (ex.:
+  MangaDex em pt-br e en).
+
+### Atualizar
+
+```bash
+git pull
+docker compose up -d --build backend frontend
+```
+
+A migração V4 do banco roda sozinha na inicialização. O app Android se atualiza sozinho pela release `mobile-v2.6`.
+
 ## 2026-11-02 — Tradução local de HQs e exportação em CBZ
 
 Branch `develop`. A tradução com IA na GPU NVIDIA está separada, na branch
