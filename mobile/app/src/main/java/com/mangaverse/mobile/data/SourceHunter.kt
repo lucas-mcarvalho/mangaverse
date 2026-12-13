@@ -51,8 +51,35 @@ class SourceHunter(private val app: App) {
 
     val running: Boolean get() = job?.isActive == true
 
+    /** Fonte que tem o título pesquisado na busca em todas as extensões, com a nota de qualidade. */
+    data class Found(
+        val sourceId: Long, val sourceName: String, val lang: String, val pkg: String?, val extensionName: String,
+        val manga: SManga, val match: Double, val chapterCount: Int, val lastChapter: Float?, val lastUpdate: Long?,
+        val pageTestOk: Boolean, val pageTestError: String?, val latencyMs: Int?, val wasInstalled: Boolean,
+        val score: SourceScore.Result = SourceScore.Result(0, 0, 0, 0, 0, 0),
+    ) {
+        val exact: Boolean get() = match >= 0.999
+        val measures: SourceScore.Measures get() = SourceScore.Measures(chapterCount, lastChapter, lastUpdate, pageTestOk, lang, latencyMs)
+    }
+
+    data class SearchState(
+        val query: String, val limit: Int, val running: Boolean, val total: Int = 0, val done: Int = 0, val current: String? = null,
+        val log: List<String> = emptyList(), val cancelled: Boolean = false, val error: String? = null,
+        val results: List<Found> = emptyList(),
+    )
+
+    private val _search = MutableStateFlow<SearchState?>(null)
+    val search: StateFlow<SearchState?> = _search
+    private var searchJob: Job? = null
+    /** Extensões que o usuário instalou durante a busca: a busca não as remove. */
+    private val userInstalled = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    val searching: Boolean get() = searchJob?.isActive == true
+    /** Caçada ou busca em andamento (as duas instalam e removem extensões: uma de cada vez). */
+    val busy: Boolean get() = running || searching
+
     fun start(manga: Manga) {
-        if (running) return
+        if (busy) return
         _state.value = State(manga.id, running = true, log = listOf("Caçada iniciada para \"${manga.title}\"."))
         job = app.scope.launch(Dispatchers.IO) {
             try {
@@ -88,6 +115,135 @@ class SourceHunter(private val app: App) {
         app.extensions.ready.first { it }
         extLock.withLock { temp.forEach { app.extensions.uninstall(it) } }
         prefs.edit().remove(TEMP).apply()
+    }
+
+    // ---------------------------------------------------------------- busca em todas as extensões
+
+    /**
+     * Procura [query] nas fontes instaladas e em até [limit] extensões não instaladas (0 ou menos = todas). Cada
+     * extensão testada é desinstalada no fim: o usuário escolhe no resultado qual instalar.
+     */
+    fun startSearch(query: String, limit: Int) {
+        val q = query.trim().replace(Regex("\\s+"), " ")
+        if (busy || q.length < 2) return
+        userInstalled.clear()
+        _search.value = SearchState(q, limit, running = true, log = listOf("Busca iniciada por \"$q\"."))
+        searchJob = app.scope.launch(Dispatchers.IO) {
+            try {
+                searchAll(q, limit)
+                val r = _search.value?.results.orEmpty()
+                slog("Concluída: ${r.size} fonte(s) com o título, ${r.count { it.pageTestOk }} com a leitura funcionando.")
+                _search.update { it?.copy(running = false, current = null) }
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) {
+                    cleanupLeftovers()
+                    slog("Busca cancelada.")
+                    _search.update { it?.copy(running = false, cancelled = true, current = null) }
+                }
+                throw e
+            } catch (e: Throwable) {
+                withContext(NonCancellable) { cleanupLeftovers() }
+                _search.update { it?.copy(running = false, current = null, error = SourceScore.reason(e)) }
+            }
+        }
+    }
+
+    fun cancelSearch() {
+        searchJob?.cancel()
+    }
+
+    /** Instala a extensão escolhida no resultado (pela mesma trava da busca, que não a remove depois). */
+    suspend fun installFromSearch(pkg: String) {
+        val ext = app.extensions.available.value.firstOrNull { it.pkg == pkg } ?: error("A extensão não está mais no repositório")
+        userInstalled += pkg
+        extLock.withLock { app.extensions.install(ext) }
+    }
+
+    private suspend fun searchAll(query: String, limit: Int) = coroutineScope {
+        val langs = userLanguages()
+        val installedPkgs = app.extensions.installed.value.map { it.pkg }.toSet()
+        val installedSources = app.extensions.visibleSources()
+        val max = if (limit <= 0) Int.MAX_VALUE else limit
+        val candidates = candidates(app.extensions.available.value, installedPkgs, langs, app.extensions.adultMode, max)
+        _search.update { it?.copy(total = installedSources.size + candidates.size) }
+        slog("${installedSources.size} fonte(s) instalada(s) para pesquisar; ${candidates.size} extensão(ões) não instalada(s) para testar.")
+
+        val gate = Semaphore(CONCURRENCY)
+        val tasks = installedSources.map { src ->
+            val ext = app.extensions.installed.value.firstOrNull { e -> e.sources.any { it.id == src.id } }
+            async { gate.withPermit { searchStep(src.name) { findIn(query, src, ext?.pkg, ext?.name ?: src.name, wasInstalled = true, langs) } } }
+        } + candidates.map { ext ->
+            async { gate.withPermit { searchStep(ext.name) { probeSearch(query, ext, installedPkgs, langs) } } }
+        }
+        tasks.awaitAll()
+    }
+
+    private suspend fun searchStep(name: String, block: suspend () -> Unit) {
+        _search.update { it?.copy(current = name) }
+        try {
+            if (withTimeoutOrNull(SOURCE_TIMEOUT_MS) { block() } == null) slog("✗ $name: tempo esgotado (${SOURCE_TIMEOUT_MS / 1000} s).")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            slog("✗ $name: ${SourceScore.reason(e)}")
+        } finally {
+            _search.update { s -> s?.let { it.copy(done = it.done + 1) } }
+        }
+    }
+
+    /** Instala a extensão, pesquisa o nome nas fontes dela e desinstala (a não ser que o usuário a tenha instalado). */
+    private suspend fun probeSearch(query: String, ext: RepoExtension, preinstalled: Set<String>, langs: List<String>) {
+        if (ext.pkg in preinstalled || app.extensions.installed.value.any { it.pkg == ext.pkg }) return
+        addTemp(ext.pkg)
+        try {
+            slog("Testando ${ext.name}…")
+            extLock.withLock { app.extensions.install(ext) }
+            val loaded = app.extensions.installed.value.firstOrNull { it.pkg == ext.pkg } ?: error("a extensão não carregou")
+            val multi = SourceScore.normalizeLang(ext.lang) == "all"
+            val sources = loaded.sources.filterIsInstance<CatalogueSource>()
+                .filter { !multi || SourceScore.normalizeLang(it.lang) in langs }
+            var found = 0
+            for (src in sources) if (findIn(query, src, ext.pkg, ext.name, wasInstalled = false, langs)) found++
+            if (found == 0) slog("✗ ${ext.name}: não tem o título.")
+        } finally {
+            withContext(NonCancellable) {
+                if (ext.pkg !in userInstalled) extLock.withLock { app.extensions.uninstall(ext.pkg) }
+                removeTemp(ext.pkg)
+            }
+        }
+    }
+
+    /** Pesquisa o nome na fonte; se achar um título parecido o bastante, mede e põe no resultado. */
+    private suspend fun findIn(query: String, src: CatalogueSource, pkg: String?, extName: String, wasInstalled: Boolean, langs: List<String>): Boolean {
+        val t0 = System.currentTimeMillis()
+        val results = withContext(Dispatchers.IO) { src.getSearchManga(1, query, src.getFilterList()) }.mangas
+        val searchMs = System.currentTimeMillis() - t0
+        val best = results.maxByOrNull { SourceScore.similarity(query, it.title) } ?: return false
+        val match = SourceScore.similarity(query, best.title)
+        if (match < MIN_MATCH) return false
+
+        val timings = mutableListOf(searchMs)
+        val t1 = System.currentTimeMillis()
+        val chapters = withContext(Dispatchers.IO) { src.getMangaUpdate(best, emptyList(), false, true) }.chapters
+        timings += System.currentTimeMillis() - t1
+        val numbers = chapters.map { c -> c.chapter_number.takeIf { it >= 0f } ?: Db.parseNumber(c.name) }
+        val latest = chapters.indices.maxByOrNull { numbers[it] }?.let { chapters[it] } ?: chapters.firstOrNull()
+        val test = pageTest(src, latest)
+        timings += test.timings
+        val f = Found(
+            sourceId = src.id, sourceName = src.name, lang = src.lang, pkg = pkg, extensionName = extName,
+            manga = SManga.create().also { it.url = best.url; it.title = best.title; it.thumbnail_url = best.thumbnail_url },
+            match = match, chapterCount = chapters.size, lastChapter = numbers.filter { it >= 0f }.maxOrNull(),
+            lastUpdate = chapters.map { it.date_upload }.filter { it > 0 }.maxOrNull(), pageTestOk = test.ok,
+            pageTestError = test.error, latencyMs = timings.average().toInt(), wasInstalled = wasInstalled,
+        )
+        _search.update { s -> s?.let { it.copy(results = rank(it.results.filterNot { r -> r.sourceId == f.sourceId } + f, langs)) } }
+        slog((if (f.pageTestOk) "✓ " else "✗ ") + "${src.name}: \"${best.title}\"" + (if (f.pageTestOk) "" else " (leitura falhou: ${f.pageTestError})"))
+        return true
+    }
+
+    private fun slog(line: String) {
+        _search.update { s -> s?.let { it.copy(log = (it.log + line).takeLast(LOG_LINES)) } }
     }
 
     // ---------------------------------------------------------------- execução
@@ -273,6 +429,8 @@ class SourceHunter(private val app: App) {
 
     companion object {
         const val MAX_CANDIDATES = 30
+        /** Semelhança mínima entre o título encontrado e o pesquisado (todas as palavras presentes ≈ 0,75+). */
+        const val MIN_MATCH = 0.75
         const val CONCURRENCY = 2
         const val SOURCE_TIMEOUT_MS = 45_000L
         const val MIN_SCORE = 40
@@ -298,6 +456,17 @@ class SourceHunter(private val app: App) {
                 .sortedWith(compareBy({ rank(it.lang) }, { it.name.lowercase() }))
                 .take(limit)
                 .toList()
+        }
+
+        /**
+         * Nota de cada resultado e a ordem: leitura funcionando primeiro, depois a nota e o nome mais parecido. A cobertura
+         * é medida contra a fonte mais completa entre as de nome igual (ou todas, se nenhuma tiver o nome igual).
+         */
+        fun rank(results: List<Found>, langs: List<String>, now: Long = System.currentTimeMillis()): List<Found> {
+            val basis = results.filter { it.exact }.ifEmpty { results }
+            val ctx = SourceScore.Context(basis.mapNotNull { it.lastChapter }.maxOrNull(), basis.maxOfOrNull { it.chapterCount } ?: 0, false, langs, now)
+            return results.map { it.copy(score = SourceScore.score(it.measures, ctx)) }
+                .sortedWith(compareBy<Found>({ !it.pageTestOk }, { -it.score.total }, { -it.match }))
         }
 
         /** Confere pelo tipo informado ou pelos primeiros bytes (JPEG, PNG, WebP, GIF, AVIF). */

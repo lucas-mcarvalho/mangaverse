@@ -29,6 +29,7 @@ import com.mangaverse.mobile.ui.SettingsScreen
 import com.mangaverse.mobile.ui.UpdatePrompt
 import com.mangaverse.mobile.ui.GlobalSearchScreen
 import com.mangaverse.mobile.ui.SourceHuntScreen
+import com.mangaverse.mobile.ui.ExtensionSearchScreen
 import com.mangaverse.mobile.ui.GuidePrefs
 import com.mangaverse.mobile.ui.GuideScreen
 import com.mangaverse.mobile.ui.HomeScreen
@@ -89,6 +90,9 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("search/{q}", listOf(navArgument("q") { type = NavType.StringType })) { GlobalSearchScreen(it.arguments!!.getString("q").orEmpty()) }
                         composable("downloads") { DownloadsScreen() }
+                        composable("extsearch?q={q}", listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" })) {
+                            ExtensionSearchScreen(it.arguments?.getString("q").orEmpty())
+                        }
                         composable("web/{source}?url={url}", listOf(long("source"), navArgument("url") { type = NavType.StringType; defaultValue = "" })) {
                             WebViewScreen(it.arguments!!.getString("url").orEmpty(), it.arguments!!.getLong("source"))
                         }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -408,11 +409,19 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
                 )
             },
+            actions = {
+                IconButton({ nav.extensionSearch(text.trim()) }) {
+                    Icon(Icons.Default.TravelExplore, "Buscar em todas as extensões")
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas),
         )
         if (allSources.isEmpty()) {
-            EmptyState("Nenhuma fonte instalada", "Instale extensões para pesquisar títulos.") {
-                androidx.compose.material3.Button(goToExtensions) { Text("Ver extensões") }
+            EmptyState("Nenhuma fonte instalada", "Instale extensões para pesquisar títulos, ou busque o título em todas as extensões e instale a melhor.") {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.material3.Button({ nav.extensionSearch(text.trim()) }) { Text("Buscar em todas as extensões") }
+                    androidx.compose.material3.TextButton(goToExtensions) { Text("Ver extensões") }
+                }
             }
             return@Column
         }
@@ -452,7 +461,17 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
                     }
                 }
             }
-            if (pending == 0 && withResults.isEmpty()) item { EmptyState("Nada encontrado", "Nenhuma fonte encontrou “$query”.", Modifier.height(240.dp)) }
+            if (pending == 0 && withResults.isEmpty()) item {
+                EmptyState("Nada encontrado", "Nenhuma fonte instalada encontrou “$query”. Procure nas extensões que você ainda não instalou.", Modifier.height(260.dp)) {
+                    androidx.compose.material3.Button({ nav.extensionSearch(query) }) { Text("Buscar em todas as extensões") }
+                }
+            }
+            if (withResults.isNotEmpty() && pending == 0) item {
+                androidx.compose.material3.TextButton({ nav.extensionSearch(query) }, Modifier.padding(horizontal = 8.dp)) {
+                    Icon(Icons.Default.TravelExplore, null, Modifier.size(18.dp))
+                    Text("  Buscar “$query” em todas as extensões e ver a melhor para ler")
+                }
+            }
             if (empty.isNotEmpty()) item {
                 Text("Sem resultados: " + empty.joinToString { it.name }, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }

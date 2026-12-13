@@ -81,4 +81,30 @@ class SourceScoreTest {
         assertTrue(SourceHunter.isImage(jpeg, null))
         assertFalse(SourceHunter.isImage(ByteArray(10), "image/svg+xml"))
     }
+
+    @Test
+    fun similarityMatchesTheServer() {
+        assertEquals(1.0, SourceScore.similarity("solo leveling", "Solo Leveling!"), 1e-9)
+        assertEquals(0.9, SourceScore.similarity("Solo Leveling", "Solo Leveling: Ragnarok"), 1e-9)
+        assertTrue(SourceScore.similarity("Leveling Solo", "Solo Leveling") >= SourceHunter.MIN_MATCH)
+        assertTrue(SourceScore.similarity("Solo Leveling", "Outra obra") < SourceHunter.MIN_MATCH)
+    }
+
+    private fun found(id: Long, chapters: Int, last: Float, ok: Boolean, match: Double = 1.0) = SourceHunter.Found(
+        sourceId = id, sourceName = "S$id", lang = "pt-BR", pkg = "p$id", extensionName = "E$id",
+        manga = eu.kanade.tachiyomi.source.model.SManga.create().also { it.url = "/$id"; it.title = "T" }, match = match,
+        chapterCount = chapters, lastChapter = last, lastUpdate = now - day, pageTestOk = ok, pageTestError = null,
+        latencyMs = 800, wasInstalled = false,
+    )
+
+    @Test
+    fun searchResultsRankWorkingSourcesFirstThenByScore() {
+        val ranked = SourceHunter.rank(listOf(found(1, 50, 50f, true), found(2, 100, 100f, false), found(3, 100, 100f, true)), langs, now)
+        assertEquals(listOf(3L, 1L, 2L), ranked.map { it.sourceId })
+        assertEquals(40, ranked[0].score.coverage)
+        assertTrue(ranked[2].score.total <= SourceScore.FAILED_READ_CAP)
+        // um título só parecido com muito mais capítulos não derruba a cobertura dos de nome igual
+        val withSimilar = SourceHunter.rank(listOf(found(1, 50, 50f, true), found(9, 500, 500f, true, match = 0.8)), langs, now)
+        assertEquals(40, withSimilar.first { it.sourceId == 1L }.score.coverage)
+    }
 }
