@@ -234,6 +234,7 @@ fun MangaScreen(mangaId: Long) {
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Mais opções") }
                             DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Caçar a melhor fonte") }, { menu = false; nav.sourceHunt(m.id) })
                                 val unread = ordered.filter { !it.read && it.id !in downloaded }
                                 DropdownMenuItem({ Text("Baixar os próximos 5 não lidos") }, { menu = false; download(unread.take(5)) })
                                 DropdownMenuItem({ Text("Baixar todos os não lidos") }, { menu = false; download(unread) })
@@ -270,6 +271,7 @@ fun MangaScreen(mangaId: Long) {
                         fontSize = 13.sp, color = Color(0xFFFCD34D),
                     )
                     TextButton({ nav.search(m.title) }) { Text("Procurar \"${m.title}\" em outras fontes") }
+                    TextButton({ nav.sourceHunt(m.id) }) { Text("Caçar a melhor fonte (testa extensões novas)") }
                 }
             }
             if (source == null) item(key = "missing") { MissingSource(m.source) }

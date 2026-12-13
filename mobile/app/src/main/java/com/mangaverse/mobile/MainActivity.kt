@@ -28,6 +28,7 @@ import com.mangaverse.mobile.ui.Listing
 import com.mangaverse.mobile.ui.SettingsScreen
 import com.mangaverse.mobile.ui.UpdatePrompt
 import com.mangaverse.mobile.ui.GlobalSearchScreen
+import com.mangaverse.mobile.ui.SourceHuntScreen
 import com.mangaverse.mobile.ui.GuidePrefs
 import com.mangaverse.mobile.ui.GuideScreen
 import com.mangaverse.mobile.ui.HomeScreen
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
                     NavHost(controller, startDestination = "home") {
                         composable("home") { HomeScreen() }
                         composable("manga/{id}", listOf(long("id"))) { MangaScreen(it.arguments!!.getLong("id")) }
+                        composable("hunt/{id}", listOf(long("id"))) { SourceHuntScreen(it.arguments!!.getLong("id")) }
                         composable(
                             "source/{id}?listing={listing}&genre={genre}",
                             listOf(

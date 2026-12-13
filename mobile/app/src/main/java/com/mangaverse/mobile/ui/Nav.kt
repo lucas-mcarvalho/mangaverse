@@ -7,6 +7,9 @@ import androidx.navigation.NavHostController
 /** Atalhos de navegação usados pelas telas. */
 class Nav(val controller: NavHostController) {
     fun manga(id: Long) = controller.navigate("manga/$id")
+    /** Abre outro título no lugar do atual (ex.: depois de trocar a fonte): "voltar" não volta para o antigo. */
+    fun replaceManga(id: Long) = controller.navigate("manga/$id") { popUpTo("manga/{id}") { inclusive = true } }
+    fun sourceHunt(mangaId: Long) = controller.navigate("hunt/$mangaId")
     fun source(id: Long, listing: Listing = Listing.POPULAR, genre: Int = -1) =
         controller.navigate("source/$id?listing=${listing.name}&genre=$genre")
     fun extensions() = controller.navigate("extensions")

@@ -13,8 +13,8 @@ android {
         applicationId = "com.mangaverse.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.5.1"
+        versionCode = 9
+        versionName = "2.6"
         // Releases do GitHub onde o app procura as próprias atualizações (o APK vai como anexo da release)
         buildConfigField("String", "UPDATE_REPO", "\"lucas-mcarvalho/mangaverse\"")
     }
@@ -82,4 +82,7 @@ dependencies {
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.github.zhanghai.quickjs-java:quickjs-android:547f5b1597")
+
+    // ./gradlew :app:testDebugUnitTest (nota do caçador de fontes)
+    testImplementation("junit:junit:4.13.2")
 }
