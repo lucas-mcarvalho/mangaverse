@@ -15,6 +15,13 @@ import org.springframework.web.reactive.function.client.WebClient;
 import com.mangaverse.config.AppProperties;
 import com.mangaverse.config.HttpSupport;
 
+import org.springframework.http.client.reactive.ClientHttpRequest;
+import org.springframework.http.codec.HttpMessageWriter;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.mock.http.client.reactive.MockClientHttpRequest;
+import org.springframework.web.reactive.function.BodyInserter;
+import org.springframework.web.reactive.function.client.ExchangeStrategies;
+
 import reactor.core.publisher.Mono;
 
 /** WebClient com respostas simuladas: nenhum teste depende de sites externos. */
@@ -55,5 +62,30 @@ public final class MockHttp {
             b.baseUrl(baseUrl);
         }
         return b.build();
+    }
+
+    /** Corpo enviado na requisição (ex.: a operação GraphQL), para simular servidores que dependem dele. */
+    public static String bodyOf(ClientRequest req) {
+        MockClientHttpRequest mock = new MockClientHttpRequest(req.method(), req.url());
+        BodyInserter.Context context = new BodyInserter.Context() {
+            @Override
+            public List<HttpMessageWriter<?>> messageWriters() {
+                return ExchangeStrategies.withDefaults().messageWriters();
+            }
+
+            @Override
+            public java.util.Optional<ServerHttpRequest> serverRequest() {
+                return java.util.Optional.empty();
+            }
+
+            @Override
+            public java.util.Map<String, Object> hints() {
+                return java.util.Map.of();
+            }
+        };
+        @SuppressWarnings("unchecked")
+        BodyInserter<?, ClientHttpRequest> inserter = (BodyInserter<?, ClientHttpRequest>) req.body();
+        inserter.insert(mock, context).block();
+        return mock.getBodyAsString().block();
     }
 }
