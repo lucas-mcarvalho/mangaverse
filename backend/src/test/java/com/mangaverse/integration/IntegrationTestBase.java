@@ -76,7 +76,7 @@ public abstract class IntegrationTestBase {
 
     @BeforeEach
     void resetState() {
-        jdbc.execute("TRUNCATE update_history, downloads, reading_progress, library_entries, categories, chapters, content_sources, contents, app_settings CASCADE");
+        jdbc.execute("TRUNCATE source_hunts, update_history, downloads, reading_progress, library_entries, categories, chapters, content_sources, contents, app_settings CASCADE");
         cacheManager.getCacheNames().forEach(n -> cacheManager.getCache(n).clear());
         fake = new FakeProvider("mangadex");
         lenient().when(registry.require("mangadex")).thenReturn(fake);
