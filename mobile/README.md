@@ -72,7 +72,25 @@ debug dela, e o Android recusa atualizar um app com assinatura diferente.
   - **Capa:** toque nela para ver em tela cheia (pinça ou toque duplo para zoom; toque ou "voltar" fecha).
   - **Busca de capítulo:** digite o número no campo acima da lista. O número exato vem primeiro, depois os que começam
     com ele ("10" acha 10, 100–109, 1000…) e os que têm o texto no nome. Aceita decimais (ex.: 134.5).
+  - **Caçar a melhor fonte** (menu ⋮): veja abaixo.
 - **Downloads:** fila com progresso. Os capítulos baixados abrem sem internet.
+
+## Caçar a melhor fonte
+
+Na página do título, menu ⋮ → **Caçar a melhor fonte**. O app:
+
+1. pesquisa o título nas fontes instaladas;
+2. testa até 30 extensões **ainda não instaladas** do repositório, nos idiomas escolhidos em Extensões (pt-BR primeiro,
+   depois as multilíngues; sem +18 com o modo +18 desligado). Cada uma é instalada só para o teste;
+3. dá uma **nota de 0 a 100** a cada fonte que tem a obra: cobertura (40), atualização (20), teste real de leitura (15),
+   idioma (15) e velocidade (10). O teste de leitura baixa de fato a 1ª página do último capítulo; se falhar, a nota
+   fica no máximo 20 e o motivo aparece (Cloudflare, tempo esgotado, 404…).
+
+As extensões sem a obra ou com nota baixa são removidas; as boas ficam instaladas para você escolher. **Usar esta
+fonte** troca a fonte do título: o novo entra na biblioteca no lugar do antigo, com os capítulos lidos copiados pelo
+número (os downloads da fonte antiga continuam no aparelho). As reprovadas que nenhum título da biblioteca usa têm
+**Desinstalar**. Dá para cancelar a qualquer momento; se o app for fechado no meio, as extensões temporárias são
+removidas na próxima abertura. Extensões que você já tinha nunca são removidas pela caçada.
 
 ## Guia do app
 

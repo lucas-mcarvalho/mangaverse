@@ -1,0 +1,17 @@
+package com.mangaverse.content;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface SourceHuntRepository extends JpaRepository<SourceHunt, UUID> {
+
+    Optional<SourceHunt> findFirstByContentIdOrderByCreatedAtDesc(UUID contentId);
+
+    List<SourceHunt> findByStatusIn(Collection<SourceHuntStatus> statuses);
+
+    boolean existsByContentIdAndStatusIn(UUID contentId, Collection<SourceHuntStatus> statuses);
+}

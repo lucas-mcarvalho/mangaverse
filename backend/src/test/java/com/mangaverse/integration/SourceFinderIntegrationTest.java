@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.mangaverse.content.ContentQueryService;
+import com.mangaverse.content.SourceEvaluationRepository;
 import com.mangaverse.content.SourceFinderService;
 import com.mangaverse.library.LibraryEntry;
 import com.mangaverse.library.LibraryService;
@@ -24,6 +25,7 @@ class SourceFinderIntegrationTest extends IntegrationTestBase {
     @Autowired SourceFinderService finder;
     @Autowired ContentQueryService query;
     @Autowired ReaderService reader;
+    @Autowired SourceEvaluationRepository evaluations;
 
     FakeProvider br;
 
@@ -106,5 +108,54 @@ class SourceFinderIntegrationTest extends IntegrationTestBase {
 
         assertThat(finder.findMoreSources(contentId).linked()).isEmpty();
         assertThat(sources.count()).isEqualTo(1);
+    }
+
+    @Test
+    void doesNotLinkSourcesThatFailTheRealReadTest() {
+        fake.searchId = "abc";
+        fake.searchTitle = "Título abc";
+        fake.chapters.add(FakeProvider.chapter("md1", "1"));
+        library.add(admin(), new LibraryService.AddRequest("mangadex", "abc", null, null, null, null, null));
+        var contentId = contents.findAll().get(0).getId();
+        br.searchId = "br9";
+        br.searchTitle = "Título abc";
+        br.chapters.add(FakeProvider.chapter("br-2", "2"));
+        br.failPages = true; // tem capítulo novo, mas a imagem não baixa
+
+        var result = finder.findMoreSources(contentId);
+
+        assertThat(result.linked()).isEmpty();
+        assertThat(result.rejected()).containsExactly("Fake suwayomi:42: Fonte indisponível (simulado)");
+        assertThat(sources.count()).isEqualTo(1);
+        assertThat(evaluations.findByContentIdOrderByScoreDesc(contentId)).singleElement().satisfies(e -> {
+            assertThat(e.isPageTestOk()).isFalse();
+            assertThat(e.getScore()).isLessThanOrEqualTo(20);
+            assertThat(e.getPageTestError()).isEqualTo("Fonte indisponível (simulado)");
+        });
+
+        // A avaliação é reaproveitada por 24 h: a fonte voltar não muda nada até lá
+        br.failPages = false;
+        int fetches = br.pageFetches.get();
+        assertThat(finder.findMoreSources(contentId).linked()).isEmpty();
+        assertThat(br.pageFetches.get()).isEqualTo(fetches);
+    }
+
+    @Test
+    void linksSourceThatUsesAnAlternativeTitle() {
+        fake.searchId = "abc";
+        fake.searchTitle = "Shingeki no Kyojin";
+        fake.altTitles = List.of("Attack on Titan", "Ataque dos Titãs");
+        fake.chapters.add(FakeProvider.officialOnly("md1", "1"));
+        library.add(admin(), new LibraryService.AddRequest("mangadex", "abc", null, null, null, null, null));
+        var contentId = contents.findAll().get(0).getId();
+        br.searchId = "br9";
+        br.searchTitle = "Ataque dos Titas"; // nome em português, sem o acento
+        br.chapters.add(FakeProvider.chapter("br-1", "1"));
+
+        var result = finder.findMoreSources(contentId);
+
+        assertThat(result.linked()).containsExactly("Fake suwayomi:42");
+        assertThat(evaluations.findByContentIdOrderByScoreDesc(contentId)).singleElement()
+                .satisfies(e -> assertThat(e.isPageTestOk()).isTrue());
     }
 }

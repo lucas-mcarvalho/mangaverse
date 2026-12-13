@@ -160,3 +160,20 @@ export interface Dashboard {
 
 export interface MonitorStatus { enabled: boolean; running: boolean; intervalMinutes: number; lastRunAt: string | null }
 export interface CheckResult { contentsChecked: number; newChapters: number; autoQueued: number; errors: string[] }
+
+export interface FindSourcesResult { linked: string[]; newChapters: number; skipped: string[]; rejected: string[]; errors: string[] }
+
+export type SourceHuntStatus = 'PENDING' | 'RUNNING' | 'DONE' | 'CANCELLED' | 'FAILED'
+export interface SourceHuntView {
+  id: string; status: SourceHuntStatus; total: number; done: number; currentSource: string | null; log: string[]
+  error: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; keptPackages: string[]
+}
+/** Fonte avaliada no ranking do caçador (nota 0-100 e seus componentes). */
+export interface SourceRankingRow {
+  id: string; providerCode: string; externalId: string; sourceName: string | null; language: string | null
+  remoteTitle: string | null; pkgName: string | null; score: number; coverageScore: number; freshnessScore: number
+  pageTestScore: number; languageScore: number; latencyScore: number; chapterCount: number; lastChapter: number | null
+  lastUpdate: string | null; pageTestOk: boolean; pageTestError: string | null; latencyMs: number | null
+  evaluatedAt: string; installedByHunt: boolean; linked: boolean; installed: boolean; canUninstall: boolean
+}
+export interface SourceHuntResponse { hunt: SourceHuntView | null; ranking: SourceRankingRow[] }

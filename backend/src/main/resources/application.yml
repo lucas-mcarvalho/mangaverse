@@ -57,6 +57,15 @@ logging:
 mangaverse:
   translation:
     url: ${MANGAVERSE_TRANSLATION_URL:http://localhost:8091}
+  source-hunt:
+    # Extensões não instaladas sondadas por caçada ("Caçar a melhor fonte").
+    max-candidates: ${MANGAVERSE_SOURCE_HUNT_MAX_CANDIDATES:30}
+    # Tempo máximo por fonte (instalar, pesquisar e testar a leitura).
+    source-timeout: ${MANGAVERSE_SOURCE_HUNT_TIMEOUT:45s}
+    # Fontes sondadas ao mesmo tempo (1 ou 2).
+    concurrency: ${MANGAVERSE_SOURCE_HUNT_CONCURRENCY:1}
+    # Nota mínima (0-100) para manter instalada uma extensão sondada.
+    min-score: ${MANGAVERSE_SOURCE_HUNT_MIN_SCORE:40}
   admin:
     username: ${MANGAVERSE_ADMIN_USERNAME:admin}
     password: ${MANGAVERSE_ADMIN_PASSWORD:}

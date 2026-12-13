@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  BookOpen, Check, CheckCheck, Download, ExternalLink, Eye, EyeOff, HardDrive, Heart, Link2, Loader2, Play, Plus,
+  BookOpen, Check, CheckCheck, Crosshair, Download, ExternalLink, Eye, EyeOff, HardDrive, Heart, Link2, Loader2, Play, Plus,
   Layers, Radar, RefreshCw, Search, Sparkles, Trash2, Unlink,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
-import type { Category, ChapterView, CheckResult, ContentView, EnqueueResult, LibraryStatus, SearchResponse, Settings } from '../api/types'
+import type { Category, ChapterView, CheckResult, ContentView, EnqueueResult, FindSourcesResult, LibraryStatus, SearchResponse, Settings } from '../api/types'
 import { ChapterControls, matchesChapter, useChapterControls } from '../components/ChapterControls'
 import { ZoomableCover } from '../components/CoverViewer'
 import { Modal } from '../components/Modal'
+import { SourceHuntPanel } from '../components/SourceHuntPanel'
 import { TranslationControls } from '../components/TranslationControls'
 import { useToast } from '../components/Toast'
 import { Badge, Cover, EmptyState, ErrorState, PageLoader, Spinner, Toggle } from '../components/ui'
@@ -32,6 +33,7 @@ export default function ContentPage() {
   const [onlyUnread, setOnlyUnread] = useState(false)
   const [onlyDownloaded, setOnlyDownloaded] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
+  const [huntOpen, setHuntOpen] = useState(false)
   const [bestOnly, setBestOnly] = useState(true)
   const controls = useChapterControls()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -90,9 +92,10 @@ export default function ContentPage() {
     onSuccess: () => { setSelected(new Set()); invalidate() }, onError,
   })
   const findSources = useMutation({
-    mutationFn: async () => (await api.post<{ linked: string[]; newChapters: number; skipped: string[]; errors: string[] }>(`/contents/${contentId}/find-sources`)).data,
+    mutationFn: async () => (await api.post<FindSourcesResult>(`/contents/${contentId}/find-sources`)).data,
     onSuccess: (r) => {
       if (r.linked.length) toast.success(`Fontes vinculadas: ${r.linked.join(', ')}. ${r.newChapters} capítulo(s) novo(s).`)
+      else if (r.rejected?.length) toast.info(`Não vinculadas porque a leitura falhou: ${r.rejected.join('; ')}. Experimente "Caçar a melhor fonte".`)
       else if (r.skipped.length) toast.info(`${r.skipped.join(', ')} têm este título, mas sem capítulos novos. Instale outras extensões pt-BR em Fontes e extensões.`)
       else toast.info('Nenhuma outra fonte habilitada tem este título. Instale mais extensões em Fontes e extensões.')
       if (r.errors.length) toast.error(r.errors.join('; '))
@@ -225,12 +228,13 @@ export default function ContentPage() {
       {data.characters.length > 0 && <p className="text-sm text-zinc-400"><span className="text-zinc-500">Personagens: </span>{data.characters.slice(0, 25).join(', ')}</p>}
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Fontes disponíveis</h2>
           <div className="flex flex-wrap gap-2">
             <button className="btn-secondary" disabled={findSources.isPending} onClick={() => findSources.mutate()}>
               {findSources.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Encontrar mais fontes
             </button>
+            <button className="btn-secondary" onClick={() => setHuntOpen(true)}><Crosshair className="h-4 w-4" /> Caçar a melhor fonte</button>
             <button className="btn-secondary" onClick={() => setLinkOpen(true)}><Link2 className="h-4 w-4" /> Vincular manualmente {comic && '/ Comic Vine'}</button>
           </div>
         </div>
@@ -357,6 +361,7 @@ export default function ContentPage() {
       </section>
 
       <LinkSourceModal open={linkOpen} onClose={() => setLinkOpen(false)} content={data} onLinked={invalidate} />
+      <SourceHuntPanel contentId={contentId} open={huntOpen} onClose={() => setHuntOpen(false)} onLinked={invalidate} />
     </div>
   )
 }
