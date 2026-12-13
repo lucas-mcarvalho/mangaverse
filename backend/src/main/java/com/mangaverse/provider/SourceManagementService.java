@@ -59,6 +59,9 @@ public class SourceManagementService {
 
     private final Cache<String, List<ExtensionView>> extensionCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(3)).build();
+    /** Fontes instaladas no Suwayomi e a extensão de cada uma (consultado a cada poucos segundos pelo ranking). */
+    private final Cache<String, List<InstalledSource>> sourceCache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(1)).build();
 
     public SourceManagementService(ProviderRepository providers, ContentSourceRepository contentSources, ContentRepository contents,
                                    SuwayomiClient suwayomi, MangaDexProvider mangaDex, ComicVineProvider comicVine,
@@ -80,6 +83,10 @@ public class SourceManagementService {
     }
 
     public record StoreView(String name, String indexUrl, String badgeLabel, boolean legacy) {
+    }
+
+    /** Fonte instalada no Suwayomi: código do provedor, idioma normalizado e pacote da extensão. */
+    public record InstalledSource(String providerCode, String name, String lang, String pkgName) {
     }
 
     public record SuwayomiStatus(boolean enabled, boolean online, String baseUrl, String version, String message,
@@ -247,6 +254,7 @@ public class SourceManagementService {
                 }
             }
         }
+        sourceCache.invalidateAll();
         log.info("Fontes do Suwayomi sincronizadas: {}", seen.size());
         return providers.findByTypeOrderByPriorityAscNameAsc(ProviderType.SUWAYOMI_SOURCE);
     }
@@ -300,6 +308,35 @@ public class SourceManagementService {
         if ("install".equals(action)) {
             enableSourcesOf(pkgName);
         }
+    }
+
+    /** Fontes instaladas no Suwayomi com a extensão de cada uma (cache de 1 min, limpo a cada sincronização). */
+    public List<InstalledSource> installedSources() {
+        if (!suwayomi.enabled()) {
+            return List.of();
+        }
+        return sourceCache.get("all", k -> {
+            JsonNode data = suwayomi.execute(SuwayomiClient.Q_SOURCES, Map.of());
+            List<InstalledSource> out = new ArrayList<>();
+            for (JsonNode src : Json.array(data.path("sources"), "nodes")) {
+                String id = Json.text(src, "id");
+                if (id != null && !"0".equals(id)) {
+                    out.add(new InstalledSource(SuwayomiSourceProvider.PREFIX + id, Json.text(src, "name"),
+                            normalizeLang(Json.text(src, "lang")), Json.text(src.path("extension"), "pkgName")));
+                }
+            }
+            return out;
+        });
+    }
+
+    /** Fontes instaladas de uma extensão. */
+    public List<InstalledSource> sourcesOf(String pkgName) {
+        return installedSources().stream().filter(s -> pkgName.equals(s.pkgName())).toList();
+    }
+
+    /** Extensão de HQs ocidentais (ex.: HQ Now!). */
+    public static boolean comicExtension(String pkgName) {
+        return pkgName != null && COMIC_EXTENSIONS.contains(pkgName.substring(pkgName.lastIndexOf('.') + 1));
     }
 
     /** Fontes de uma extensão instalada pelo usuário entram habilitadas na pesquisa, em qualquer idioma. */

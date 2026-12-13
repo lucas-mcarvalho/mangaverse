@@ -49,13 +49,15 @@ public class ContentController {
     private final LocalImportService importer;
     private final CurrentUser currentUser;
     private final SourceFinderService finder;
+    private final SourceHunterService hunter;
     private final Cache<UUID, PageData> covers = Caffeine.newBuilder()
             .maximumWeight(64L * 1024 * 1024).weigher((UUID k, PageData v) -> v.data().length)
             .expireAfterWrite(Duration.ofHours(6)).build();
 
     public ContentController(ContentQueryService query, ContentService contentService, ContentRepository contents,
                              ContentSourceRepository sources, ChapterRepository chapters, ReaderService reader,
-                             LocalImportService importer, CurrentUser currentUser, SourceFinderService finder) {
+                             LocalImportService importer, CurrentUser currentUser, SourceFinderService finder,
+                             SourceHunterService hunter) {
         this.query = query;
         this.contentService = contentService;
         this.contents = contents;
@@ -65,6 +67,7 @@ public class ContentController {
         this.importer = importer;
         this.currentUser = currentUser;
         this.finder = finder;
+        this.hunter = hunter;
     }
 
     @GetMapping("/{id}")
@@ -161,6 +164,24 @@ public class ContentController {
         SourceFinderService.FindResult result = finder.findMoreSources(id);
         covers.invalidate(id);
         return result;
+    }
+
+    /** Inicia a caçada de fontes (sonda extensões não instaladas e monta o ranking de qualidade). */
+    @PostMapping("/{id}/source-hunt")
+    public ResponseEntity<SourceHunterService.HuntResponse> startHunt(@PathVariable UUID id) {
+        return ResponseEntity.accepted().body(hunter.start(id));
+    }
+
+    /** Situação da última caçada e o ranking das fontes avaliadas. */
+    @GetMapping("/{id}/source-hunt")
+    public SourceHunterService.HuntResponse huntStatus(@PathVariable UUID id) {
+        return hunter.status(id);
+    }
+
+    /** Cancela a caçada em andamento; as extensões temporárias são desinstaladas. */
+    @DeleteMapping("/{id}/source-hunt")
+    public SourceHunterService.HuntResponse cancelHunt(@PathVariable UUID id) {
+        return hunter.cancel(id);
     }
 
     public record MarkReadRequest(@NotEmpty List<UUID> chapterIds, boolean read) {
