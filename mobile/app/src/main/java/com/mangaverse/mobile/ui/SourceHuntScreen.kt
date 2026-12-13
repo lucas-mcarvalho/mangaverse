@@ -80,7 +80,8 @@ fun SourceHuntScreen(mangaId: Long) {
     val installed by app.extensions.installed.collectAsState()
     val hunt by app.hunter.state.collectAsState()
     val state = hunt?.takeIf { it.mangaId == mangaId }
-    val busyElsewhere = hunt?.running == true && hunt?.mangaId != mangaId
+    val extSearch by app.hunter.search.collectAsState()
+    val busyElsewhere = hunt?.running == true && hunt?.mangaId != mangaId || extSearch?.running == true
     var migrating by remember { mutableStateOf<SourceEval?>(null) }
     var confirmUse by remember { mutableStateOf<SourceEval?>(null) }
 
@@ -123,7 +124,7 @@ fun SourceHuntScreen(mangaId: Long) {
                     )
                     when {
                         state?.running == true -> OutlinedButton({ app.hunter.cancel() }) { Text("Cancelar") }
-                        busyElsewhere -> Text("Há uma caçada em andamento em outro título. Espere ela terminar.", color = Amber, fontSize = 13.sp)
+                        busyElsewhere -> Text(if (extSearch?.running == true) "Há uma busca em todas as extensões em andamento. Espere ela terminar." else "Há uma caçada em andamento em outro título. Espere ela terminar.", color = Amber, fontSize = 13.sp)
                         else -> Button(
                             { manga?.let { app.hunter.start(it) } }, enabled = manga != null,
                             colors = ButtonDefaults.buttonColors(containerColor = Accent),

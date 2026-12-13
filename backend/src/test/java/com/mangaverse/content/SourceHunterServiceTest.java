@@ -52,4 +52,10 @@ class SourceHunterServiceTest {
     void respectsTheLimit() {
         assertThat(SourceHunterService.candidates(REPO, ContentType.MANGA, List.of("pt-br", "en"), false, 2)).hasSize(2);
     }
+
+    @Test
+    void withoutTypeComicExtensionsAlsoEnter() {
+        // busca por nome (sem título da biblioteca): não dá para saber se é HQ ou mangá
+        assertThat(names(SourceHunterService.candidates(REPO, null, List.of("pt-br"), false, 30))).contains("HQ Now!");
+    }
 }

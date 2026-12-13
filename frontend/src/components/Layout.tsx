@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Compass, Download, Home, Library, LogOut, Menu, Puzzle, Search, Settings, X } from 'lucide-react'
+import { Bell, Compass, Download, Home, Library, LogOut, Menu, Puzzle, ScanSearch, Search, Settings, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { api } from '../api/client'
@@ -14,6 +14,7 @@ const nav = [
   { to: '/', label: 'Dashboard', icon: Home, end: true },
   { to: '/explorar', label: 'Explorar', icon: Compass },
   { to: '/pesquisa', label: 'Pesquisa global', icon: Search },
+  { to: '/buscar-em-extensoes', label: 'Buscar em extensões', icon: ScanSearch },
   { to: '/biblioteca', label: 'Minha Biblioteca', icon: Library },
   { to: '/downloads', label: 'Downloads', icon: Download },
   { to: '/fontes', label: 'Fontes e extensões', icon: Puzzle },

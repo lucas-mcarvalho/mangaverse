@@ -16,6 +16,8 @@ class Nav(val controller: NavHostController) {
     fun settings() = controller.navigate("settings")
     fun guide() = controller.navigate("guide")
     fun search(query: String) = controller.navigate("search/${Uri.encode(query)}")
+    /** Buscar um título em todas as extensões (inclusive as não instaladas). */
+    fun extensionSearch(query: String = "") = controller.navigate("extsearch?q=${Uri.encode(query)}")
     fun read(chapterId: Long) = controller.navigate("read/$chapterId")
     fun downloads() = controller.navigate("downloads")
     fun webView(url: String, sourceId: Long) = controller.navigate("web/$sourceId?url=${Uri.encode(url)}")

@@ -1,5 +1,26 @@
 # Notas de versão
 
+## 2026-12-13 — Buscar em todas as extensões (web 0.7.0, Android 2.7)
+
+### Novidades
+
+- **Buscar em todas as extensões.** Digite o nome de um título e o MangaVerse procura nas fontes instaladas **e nas
+  extensões que você ainda não instalou** (nos seus idiomas, pt-BR primeiro; sem +18 com o modo desligado). Mostra as
+  que têm o título da melhor para a pior, com a nota de qualidade e o teste real de leitura. Toque em **Instalar** na
+  melhor e depois em **Abrir**. As extensões testadas são desinstaladas; nada fica instalado sozinho.
+  - Web: **Buscar em extensões** no menu lateral, ou o atalho na Pesquisa global.
+  - Android: ícone de globo com lupa na aba Pesquisar (funciona mesmo sem nenhuma extensão instalada).
+  - Escolha quantas extensões testar: 30, 60 ou todas. Dá para cancelar a qualquer momento.
+
+### Atualizar
+
+```bash
+git pull
+docker compose up -d --build backend frontend
+```
+
+A migração V5 do banco roda sozinha. O app Android 2.7 atualiza por cima da 2.6 (mesma assinatura).
+
 ## 2026-12-13 — Caçador de fontes com nota de qualidade (web 0.6.0, Android 2.6)
 
 ### Novidades

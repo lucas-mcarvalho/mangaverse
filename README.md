@@ -306,7 +306,7 @@ Todas as credenciais vêm de variáveis de ambiente (nunca do código). Principa
 | `SUWAYOMI_URL` | `http://localhost:4567` | Endereço do Suwayomi |
 | `SUWAYOMI_USERNAME` / `_PASSWORD` | *(vazio)* | Se o Suwayomi usar autenticação básica |
 | `SUWAYOMI_MAX_SOURCES_PER_SEARCH` | `16` | Máximo de fontes do Suwayomi consultadas por pesquisa (as excedentes aparecem como "não consultada") |
-| `MANGAVERSE_SOURCE_HUNT_MAX_CANDIDATES` | `30` | Extensões não instaladas testadas por caçada ("Caçar a melhor fonte") |
+| `MANGAVERSE_SOURCE_HUNT_MAX_CANDIDATES` | `30` | Extensões não instaladas testadas por caçada ("Caçar a melhor fonte") e o padrão da busca em todas as extensões |
 | `MANGAVERSE_SOURCE_HUNT_TIMEOUT` | `45s` | Tempo máximo por fonte na caçada (instalar, pesquisar e testar a leitura) |
 | `MANGAVERSE_SOURCE_HUNT_CONCURRENCY` | `1` | Fontes testadas ao mesmo tempo (1 ou 2) |
 | `MANGAVERSE_SOURCE_HUNT_MIN_SCORE` | `40` | Nota mínima (0–100) para uma extensão testada continuar instalada |
@@ -541,6 +541,21 @@ backend reiniciar no meio, a caçada é marcada como cancelada e a limpeza acont
 
 **Encontrar mais fontes** também passou a usar o teste de leitura: só vincula fontes cuja leitura funcionou.
 
+#### Buscar em todas as extensões
+
+Para um título que você ainda **não tem na biblioteca** (ou quando nenhuma fonte instalada o encontra), use
+**Buscar em extensões** no menu lateral, ou o atalho na Pesquisa global. Digite o nome e escolha quantas extensões
+testar (30, 60 ou todas). O MangaVerse:
+
+1. pesquisa o nome nas fontes já instaladas;
+2. testa as extensões **não instaladas** do repositório, nos seus idiomas (pt-BR primeiro; sem +18 com o modo
+   desligado): instala, pesquisa, mede e **desinstala**;
+3. mostra as fontes que têm o título da **melhor para a pior**, com a mesma nota de 0 a 100 (leitura funcionando
+   primeiro). Resultados com o nome só parecido levam o selo "Nome parecido".
+
+Nada fica instalado sozinho: toque em **Instalar extensão** na melhor e depois em **Abrir título**. Uma busca por vez
+(na mesma fila do caçador de fontes); dá para cancelar a qualquer momento, e só a última busca fica guardada.
+
 O app Android tem o mesmo caçador (menu ⋮ da página do título), com a mesma nota.
 
 #### Integração
@@ -624,7 +639,7 @@ cd backend
 ./mvnw test
 ```
 
-118 testes (JUnit 5 + AssertJ + Mockito). Os de integração usam **Testcontainers** com PostgreSQL 16
+122 testes (JUnit 5 + AssertJ + Mockito). Os de integração usam **Testcontainers** com PostgreSQL 16
 real e as migrations Flyway, portanto exigem Docker em execução. Nenhum teste acessa sites externos:
 os provedores são exercitados com respostas HTTP simuladas.
 
@@ -638,13 +653,14 @@ os provedores são exercitados com respostas HTTP simuladas.
 | Busca de fontes extras para lacunas (MANGA Plus), sem duplicar origem, só com leitura funcionando | `SourceFinderIntegrationTest`, `SourceFinderServiceTest` |
 | Nota de qualidade, teste real de leitura e seleção de extensões | `SourceScoreTest`, `SourceEvaluatorTest`, `SourceHunterServiceTest` |
 | Caçada com Suwayomi simulado (instalar/desinstalar, cancelar, +18, reinício) | `SourceHuntIntegrationTest` |
+| Busca em todas as extensões (ranking, sempre desinstala, cancelar, limite, uma por vez) | `ExtensionSearchIntegrationTest` |
 | Progresso de leitura e capítulo seguinte | `ReadingProgressIntegrationTest` |
 | Leitura de CBZ, pasta, PDF, integridade do CBZ, CBR | `ArchiveReadersTest`, `LocalImportIntegrationTest` |
 | Path traversal, Zip Slip, symlinks, SSRF, autenticação e CSRF | `PathGuardTest`, `SecurityAndApiIntegrationTest` |
 
 Frontend: `cd frontend && npm run build` (inclui checagem de tipos `tsc`).
 
-App Android: `cd mobile && ./gradlew :app:testDebugUnitTest` (nota do caçador de fontes).
+App Android: `cd mobile && ./gradlew :app:testDebugUnitTest` (nota das fontes e ordem da busca em extensões).
 
 ---
 
@@ -668,6 +684,7 @@ Todas sob `/api`, autenticadas (exceto login/csrf). Respostas de erro seguem `Pr
 | POST | `/contents/{id}/refresh` · `/contents/{id}/chapters/read` | Atualizar capítulos / marcar lidos |
 | POST | `/contents/{id}/find-sources` | Procurar e vincular a mesma obra em outras fontes (só as que passam no teste de leitura) |
 | POST/GET/DELETE | `/contents/{id}/source-hunt` | Caçador de fontes: iniciar, ver progresso e ranking, cancelar |
+| POST/GET/DELETE | `/extension-search` | Buscar um título em todas as extensões: iniciar (`{"query", "limit"}`; `limit` -1 = todas), ver progresso e ranking, cancelar |
 | GET | `/reader/chapters/{id}` · `/reader/chapters/{id}/pages/{n}` | Leitor |
 | PUT | `/reader/chapters/{id}/progress` | Salvar progresso |
 | GET/POST | `/downloads`, `/downloads/summary`, `/downloads/content/{contentId}` | Fila de downloads |

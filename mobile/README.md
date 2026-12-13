@@ -75,6 +75,15 @@ debug dela, e o Android recusa atualizar um app com assinatura diferente.
   - **Caçar a melhor fonte** (menu ⋮): veja abaixo.
 - **Downloads:** fila com progresso. Os capítulos baixados abrem sem internet.
 
+## Buscar em todas as extensões
+
+Na aba **Pesquisar**, o ícone de globo com lupa (ou o botão que aparece quando nenhuma fonte instalada acha o título)
+abre **Buscar em todas as extensões**. Digite o nome e escolha quantas extensões testar (30, 60 ou todas). O app
+pesquisa nas fontes instaladas e testa as extensões **não instaladas** nos seus idiomas: instala, pesquisa, mede e
+**desinstala**. O resultado mostra as fontes que têm o título da **melhor para a pior** (mesma nota de 0 a 100, leitura
+funcionando primeiro). Toque em **Instalar** na que preferir e depois em **Abrir**. Funciona mesmo sem nenhuma extensão
+instalada, e não roda ao mesmo tempo que o caçador de fontes.
+
 ## Caçar a melhor fonte
 
 Na página do título, menu ⋮ → **Caçar a melhor fonte**. O app:

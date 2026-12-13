@@ -17,7 +17,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
-/** Caçada de fontes de um título: sonda extensões não instaladas e avalia cada fonte que tem a obra. */
+/**
+ * Caçada de fontes de um título: sonda extensões não instaladas e avalia cada fonte que tem a obra.
+ * Sem título ({@code contentId} nulo) é uma busca em todas as extensões por um nome ({@code query}).
+ */
 @Entity
 @Table(name = "source_hunts")
 public class SourceHunt {
@@ -29,6 +32,12 @@ public class SourceHunt {
     private UUID id;
 
     private UUID contentId;
+
+    /** Texto pesquisado (só na busca em todas as extensões). */
+    private String query;
+
+    /** Máximo de extensões não instaladas a testar na busca (0 = todas). */
+    private Integer candidateLimit;
 
     @Enumerated(EnumType.STRING)
     private SourceHuntStatus status = SourceHuntStatus.PENDING;
@@ -59,6 +68,14 @@ public class SourceHunt {
 
     public SourceHunt(UUID contentId) {
         this.contentId = contentId;
+    }
+
+    /** Busca em todas as extensões por um nome, sem título da biblioteca. */
+    public static SourceHunt forQuery(String query, int candidateLimit) {
+        SourceHunt h = new SourceHunt(null);
+        h.query = query;
+        h.candidateLimit = candidateLimit;
+        return h;
     }
 
     @PrePersist
@@ -97,6 +114,8 @@ public class SourceHunt {
 
     public UUID getId() { return id; }
     public UUID getContentId() { return contentId; }
+    public String getQuery() { return query; }
+    public int getCandidateLimit() { return candidateLimit == null ? 0 : candidateLimit; }
     public SourceHuntStatus getStatus() { return status; }
     public void setStatus(SourceHuntStatus status) { this.status = status; }
     public int getTotal() { return total; }

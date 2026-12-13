@@ -102,6 +102,21 @@ object SourceScore {
         return n.replace(Regex("\\s+"), " ")
     }
 
+    /**
+     * Semelhança (0 a 1) entre o nome pesquisado e um título encontrado, a mesma do servidor: 1 = igual, 0,9 = começa
+     * com o nome, senão a fração das palavras pesquisadas presentes (com um peso pequeno para o tamanho).
+     */
+    fun similarity(query: String?, title: String?): Double {
+        val q = normalizeTitle(query)
+        val t = normalizeTitle(title)
+        if (q.isEmpty() || t.isEmpty()) return 0.0
+        if (q == t) return 1.0
+        if (t.startsWith(q)) return 0.9
+        val tokens = q.split(" ")
+        val hits = tokens.count { " $t ".contains(" $it ") }
+        return 0.75 * hits / tokens.size + 0.15 * minOf(1.0, q.length.toDouble() / t.length)
+    }
+
     /** Motivo legível de uma falha de leitura (Cloudflare, tempo esgotado, 404...). */
     fun reason(e: Throwable): String {
         val root = generateSequence(e) { it.cause }.last()
