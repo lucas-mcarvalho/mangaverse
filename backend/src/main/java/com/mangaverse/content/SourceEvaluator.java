@@ -99,21 +99,34 @@ public class SourceEvaluator {
     }
 
     private void measure(SourceEvaluation e, Candidate c) {
-        ContentProvider provider = registry.require(c.providerCode());
+        Measured m = measure(registry.require(c.providerCode()), c.externalId(), new LinkedHashSet<>(settings.languages()));
+        e.setChapterCount(m.chapterCount());
+        e.setLastChapter(m.lastChapter());
+        e.setLastUpdate(m.lastUpdate());
+        e.setPageTestOk(m.pageTestOk());
+        e.setPageTestError(m.pageTestError());
+        e.setLatencyMs(m.latencyMs());
+    }
+
+    /** O que foi medido numa fonte: capítulos legíveis, teste real de leitura e tempo médio de resposta. */
+    public record Measured(int chapterCount, BigDecimal lastChapter, Instant lastUpdate, boolean pageTestOk,
+                           String pageTestError, Integer latencyMs) {
+    }
+
+    /** Lista os capítulos do título na fonte, testa a leitura do último e mede o tempo de resposta. */
+    public static Measured measure(ContentProvider provider, String externalId, java.util.Set<String> languages) {
         List<Long> timings = new ArrayList<>();
         long t0 = System.nanoTime();
-        List<RemoteChapter> remote = provider.getChapters(c.externalId(), new LinkedHashSet<>(settings.languages()));
+        List<RemoteChapter> remote = provider.getChapters(externalId, languages);
         timings.add(elapsedMs(t0));
         List<RemoteChapter> readable = remote.stream().filter(RemoteChapter::readable).toList();
-        e.setChapterCount(readable.size());
-        e.setLastChapter(readable.stream().map(RemoteChapter::number).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null));
-        e.setLastUpdate(readable.stream().map(RemoteChapter::publishedAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null));
-
         PageTest test = pageTest(provider, readable);
         timings.addAll(test.timings());
-        e.setPageTestOk(test.ok());
-        e.setPageTestError(test.error());
-        e.setLatencyMs((int) Math.min(Integer.MAX_VALUE, Math.round(timings.stream().mapToLong(Long::longValue).average().orElse(0))));
+        return new Measured(readable.size(),
+                readable.stream().map(RemoteChapter::number).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null),
+                readable.stream().map(RemoteChapter::publishedAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null),
+                test.ok(), test.error(),
+                (int) Math.min(Integer.MAX_VALUE, Math.round(timings.stream().mapToLong(Long::longValue).average().orElse(0))));
     }
 
     /** Baixa de fato a 1ª página do último capítulo legível e confere se é uma imagem de verdade. */

@@ -150,11 +150,23 @@ public class SourceHunterService {
         }
         if (hunt.getStatus() == SourceHuntStatus.PENDING && !running.containsKey(hunt.getId())) {
             UUID id = hunt.getId();
-            running.put(id, new Signal());
-            huntExecutor.submit(() -> run(id));
+            enqueue(id, signal -> run(id, signal));
             log.info("Caçada de fontes {} na fila para {}", id, contentId);
         }
         return status(contentId);
+    }
+
+    /** Põe um job na fila das caçadas: um por vez (caçada de um título ou busca em todas as extensões). */
+    void enqueue(UUID id, Consumer<Signal> job) {
+        running.put(id, new Signal());
+        huntExecutor.submit(() -> {
+            Signal signal = running.computeIfAbsent(id, k -> new Signal());
+            try {
+                job.accept(signal);
+            } finally {
+                running.remove(id);
+            }
+        });
     }
 
     /** Última caçada do título e o ranking das fontes avaliadas. */
@@ -171,6 +183,12 @@ public class SourceHunterService {
         SourceHunt hunt = hunts.findFirstByContentIdOrderByCreatedAtDesc(contentId)
                 .filter(h -> h.getStatus().active())
                 .orElseThrow(() -> ApiException.notFound("Não há caçada em andamento para este título."));
+        requestCancel(hunt);
+        return status(contentId);
+    }
+
+    /** Pede o cancelamento de uma caçada/busca ativa; a limpeza desinstala as extensões temporárias. */
+    void requestCancel(SourceHunt hunt) {
         Signal signal = running.get(hunt.getId());
         if (signal != null) {
             signal.cancel = true;
@@ -188,7 +206,6 @@ public class SourceHunterService {
             update(hunt.getId(), h -> h.addLog("Cancelando…"));
         }
         log.info("Cancelamento pedido para a caçada {}", hunt.getId());
-        return status(contentId);
     }
 
     /** Ao subir: caçadas interrompidas pelo reinício viram canceladas e as extensões temporárias são removidas. */
@@ -216,8 +233,7 @@ public class SourceHunterService {
 
     // ------------------------------------------------------------------ execução
 
-    void run(UUID huntId) {
-        Signal signal = running.computeIfAbsent(huntId, k -> new Signal());
+    void run(UUID huntId, Signal signal) {
         try {
             SourceHunt hunt = hunts.findById(huntId).orElse(null);
             if (hunt == null || hunt.getStatus() != SourceHuntStatus.PENDING) {
@@ -247,8 +263,6 @@ public class SourceHunterService {
             log.error("Caçada de fontes {} falhou", huntId, e);
             cleanup(huntId, null);
             finish(huntId, signal.cancel ? SourceHuntStatus.CANCELLED : SourceHuntStatus.FAILED, e.getMessage());
-        } finally {
-            running.remove(huntId);
         }
     }
 
@@ -309,7 +323,7 @@ public class SourceHunterService {
     }
 
     /** Executa uma etapa com o tempo limite por fonte e atualiza o progresso. */
-    private void step(UUID huntId, Signal signal, String name, Runnable work) {
+    void step(UUID huntId, Signal signal, String name, Runnable work) {
         if (signal.cancel) {
             return;
         }
@@ -489,7 +503,7 @@ public class SourceHunterService {
         });
     }
 
-    private void uninstallTemp(UUID huntId, String pkg, Set<String> preinstalled) {
+    void uninstallTemp(UUID huntId, String pkg, Set<String> preinstalled) {
         if (preinstalled != null && preinstalled.contains(pkg)) {
             update(huntId, h -> h.removeTemp(pkg));
             return; // nunca desinstala o que já estava instalado antes da caçada
@@ -518,7 +532,7 @@ public class SourceHunterService {
         }
     }
 
-    private void finish(UUID huntId, SourceHuntStatus status, String error) {
+    void finish(UUID huntId, SourceHuntStatus status, String error) {
         update(huntId, h -> {
             h.setStatus(status);
             h.setFinishedAt(Instant.now());
@@ -528,20 +542,20 @@ public class SourceHunterService {
                 h.addLog("Erro: " + error);
             }
             if (status == SourceHuntStatus.CANCELLED) {
-                h.addLog("Caçada cancelada.");
+                h.addLog(h.getQuery() == null ? "Caçada cancelada." : "Busca cancelada.");
             }
         });
         log.info("Caçada de fontes {} terminou: {}", huntId, status);
     }
 
     /** Atualiza a caçada no banco (as etapas paralelas passam por aqui uma de cada vez). */
-    private void update(UUID huntId, Consumer<SourceHunt> change) {
+    void update(UUID huntId, Consumer<SourceHunt> change) {
         synchronized (stateLock) {
             tx.executeWithoutResult(s -> hunts.findById(huntId).ifPresent(change));
         }
     }
 
-    private void withExtensionLock(Runnable r) {
+    void withExtensionLock(Runnable r) {
         extensionLock.lock();
         try {
             r.run();
@@ -555,6 +569,7 @@ public class SourceHunterService {
     /**
      * Extensões a sondar: idiomas do usuário (na ordem dele) e depois as multilíngues; sem obsoletas e sem +18 com
      * o modo +18 desligado. Para HQs as extensões de HQ vêm primeiro; para mangás/manhwas elas ficam de fora.
+     * Sem tipo (busca por nome) entram todas.
      */
     static List<ExtensionView> candidates(List<ExtensionView> notInstalled, ContentType type, List<String> languages,
                                           boolean adultMode, int limit) {
@@ -564,7 +579,7 @@ public class SourceHunterService {
                 .filter(e -> !e.installed() && !e.obsolete())
                 .filter(e -> adultMode || !e.adult())
                 .filter(e -> langRank(e.lang(), langs) < Integer.MAX_VALUE)
-                .filter(e -> comic || !SourceManagementService.comicExtension(e.pkgName()))
+                .filter(e -> type == null || comic || !SourceManagementService.comicExtension(e.pkgName()))
                 .sorted(Comparator.comparingInt((ExtensionView e) -> comic && SourceManagementService.comicExtension(e.pkgName()) ? 0 : 1)
                         .thenComparingInt(e -> langRank(e.lang(), langs))
                         .thenComparing(e -> e.name() == null ? "" : e.name().toLowerCase(Locale.ROOT)))
@@ -596,9 +611,7 @@ public class SourceHunterService {
         installed.forEach(s -> codesByPkg.computeIfAbsent(s.pkgName(), k -> new ArrayList<>()).add(s.providerCode()));
         List<RankingRow> out = new ArrayList<>();
         for (SourceEvaluation e : evaluations.findByContentIdOrderByScoreDesc(contentId)) {
-            Optional<Provider> provider = providers.findByCode(e.getProviderCode());
-            boolean available = provider.isPresent()
-                    && (provider.get().getType() != ProviderType.SUWAYOMI_SOURCE || provider.get().isSupportsSearch());
+            boolean available = available(e.getProviderCode());
             boolean linked = linkedKeys.contains(e.getProviderCode() + "|" + e.getExternalId());
             boolean canUninstall = e.getPkgName() != null && codesByPkg.containsKey(e.getPkgName())
                     && codesByPkg.get(e.getPkgName()).stream().noneMatch(this::usedByLibrary);
@@ -612,11 +625,17 @@ public class SourceHunterService {
         return out;
     }
 
+    /** A fonte existe e pode ser usada (as do Suwayomi somem da pesquisa quando a extensão é desinstalada). */
+    boolean available(String providerCode) {
+        Optional<Provider> provider = providers.findByCode(providerCode);
+        return provider.isPresent() && (provider.get().getType() != ProviderType.SUWAYOMI_SOURCE || provider.get().isSupportsSearch());
+    }
+
     private boolean usedByLibrary(String providerCode) {
         return providers.findByCode(providerCode).map(p -> contentSources.existsByProviderId(p.getId())).orElse(false);
     }
 
-    private String firstLanguage(Set<String> languages, String providerCode) {
+    String firstLanguage(Set<String> languages, String providerCode) {
         if (languages != null && !languages.isEmpty()) {
             return languages.iterator().next();
         }

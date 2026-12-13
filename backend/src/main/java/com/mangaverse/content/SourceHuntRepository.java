@@ -13,5 +13,10 @@ public interface SourceHuntRepository extends JpaRepository<SourceHunt, UUID> {
 
     List<SourceHunt> findByStatusIn(Collection<SourceHuntStatus> statuses);
 
+    /** Última busca em todas as extensões (caçada sem título). */
+    Optional<SourceHunt> findFirstByContentIdIsNullOrderByCreatedAtDesc();
+
+    List<SourceHunt> findByContentIdIsNullAndStatusNotIn(Collection<SourceHuntStatus> statuses);
+
     boolean existsByContentIdAndStatusIn(UUID contentId, Collection<SourceHuntStatus> statuses);
 }
