@@ -1,5 +1,24 @@
 # Notas de versão
 
+## 2026-12-14 — Filtro +18 por título (web 0.7.1, Android 2.7.1)
+
+### Correções
+
+- **Hentai no Início/Explorar de fontes comuns.** Fontes como Nexus Mangás e Nexus Toons não são só de conteúdo
+  adulto (o repositório as marca como "MIXED"), então não ficavam escondidas com o modo +18 desligado, e alguns
+  títulos hentai apareciam no catálogo. Agora cada título dessas fontes é conferido pelos gêneros antes de aparecer
+  (Hentai, Adulto, +18, Smut, Erótico, Pornográfico…; "Ecchi" e "Mature" não contam). O resultado fica salvo: cada
+  título só é conferido uma vez. Na pesquisa valem os títulos já conferidos e o nome. Com o modo +18 ligado, nada muda.
+
+### Atualizar
+
+```bash
+git pull
+docker compose up -d --build backend frontend
+```
+
+A migração V6 do banco roda sozinha. No Android, a 2.7.1 atualiza por cima da 2.7.
+
 ## 2026-12-13 — Buscar em todas as extensões (web 0.7.0, Android 2.7)
 
 ### Novidades
