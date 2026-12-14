@@ -139,6 +139,12 @@ public class SuwayomiSourceProvider implements ContentProvider {
                 status(Json.text(m, "status")), null, Json.text(m, "realUrl"));
     }
 
+    /** Gêneros do título, buscando só os detalhes na fonte (mais leve que {@link #getDetails}, que traz os capítulos). */
+    public List<String> genres(String externalId) {
+        JsonNode m = client.execute(SuwayomiClient.M_FETCH_MANGA_GENRES, Map.of("id", parseId(externalId))).path("fetchManga").path("manga");
+        return strings(m.path("genre"));
+    }
+
     @Override
     public List<RemoteChapter> getChapters(String externalId, Set<String> languages) {
         JsonNode result = fetchMangaAndChapters(externalId);

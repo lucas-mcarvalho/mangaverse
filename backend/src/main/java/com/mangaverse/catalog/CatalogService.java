@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.mangaverse.provider.AdultTitles;
 import com.mangaverse.common.ApiException;
 import com.mangaverse.provider.Provider;
 import com.mangaverse.provider.ProviderRegistry;
@@ -31,7 +32,10 @@ public class CatalogService {
     private final Cache<String, List<Genre>> genres = Caffeine.newBuilder().expireAfterWrite(Duration.ofMinutes(30)).maximumSize(300).build();
     private final Cache<String, List<RemoteTitle>> byGenre = Caffeine.newBuilder().expireAfterWrite(Duration.ofMinutes(15)).maximumSize(300).build();
 
-    public CatalogService(ProviderRegistry registry, ProviderService providerService, SettingsService settings) {
+    private final AdultTitles adultTitles;
+
+    public CatalogService(ProviderRegistry registry, ProviderService providerService, SettingsService settings, AdultTitles adultTitles) {
+        this.adultTitles = adultTitles;
         this.registry = registry;
         this.providerService = providerService;
         this.settings = settings;
@@ -92,7 +96,9 @@ public class CatalogService {
                 yield byGenre.get(code + "|" + genre + "|" + p, k -> entry.impl().byGenre(genre, p));
             }
         };
-        return new Listing(code, kind, genre, p, items, !items.isEmpty());
+        // hasNextPage pela página original: uma página inteira de títulos +18 escondidos não encerra a lista
+        boolean hasNext = !items.isEmpty();
+        return new Listing(code, kind, genre, p, adultTitles.filter(code, items, true), hasNext);
     }
 
     private Set<String> languages() {

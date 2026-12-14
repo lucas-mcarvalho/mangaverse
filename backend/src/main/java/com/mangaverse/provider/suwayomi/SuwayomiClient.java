@@ -94,6 +94,8 @@ public class SuwayomiClient {
 
     public static final String Q_MANGA = "query($id: Int!) { manga(id: $id) { %s source { id name lang } } }".formatted(MANGA_FIELDS);
 
+    /** Só os detalhes (sem capítulos): usado pelo filtro +18 por título. */
+    public static final String M_FETCH_MANGA_GENRES = "mutation($id: Int!) { fetchManga(input: {id: $id}) { manga { id title genre } } }";
     public static final String M_FETCH_MANGA = "mutation($id: Int!) { fetchManga(input: {id: $id}) { manga { id thumbnailUrl } } }";
 
     public static final String M_FETCH_PAGES = "mutation($id: Int!) { fetchChapterPages(input: {chapterId: $id}) { pages } }";

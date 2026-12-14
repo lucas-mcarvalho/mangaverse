@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mangaverse.provider.AdultTitles;
 import com.mangaverse.common.ApiException;
 import com.mangaverse.provider.ProviderRegistry;
 import com.mangaverse.provider.ProviderService;
@@ -33,8 +34,11 @@ public class SearchController {
     private final ProviderService providerService;
     private final SettingsService settings;
 
+    private final AdultTitles adultTitles;
+
     public SearchController(SearchService searchService, ProviderRegistry registry, ProviderService providerService,
-                            SettingsService settings) {
+                            SettingsService settings, AdultTitles adultTitles) {
+        this.adultTitles = adultTitles;
         this.searchService = searchService;
         this.registry = registry;
         this.providerService = providerService;
@@ -62,7 +66,8 @@ public class SearchController {
         List<ContentProvider> available = registry.discoverable();
         ContentProvider selected = available.stream().filter(p -> p.code().equals(provider)).findFirst()
                 .orElseThrow(() -> ApiException.badRequest("Provedor indisponível para exploração: " + provider));
-        List<RemoteTitle> items = providerService.discover(selected, kind, Set.copyOf(settings.languages().subList(0, 1)), page);
+        List<RemoteTitle> items = adultTitles.filter(selected.code(),
+                providerService.discover(selected, kind, Set.copyOf(settings.languages().subList(0, 1)), page), true);
         return new DiscoverResponse(selected.code(), kind, page, items,
                 available.stream().map(p -> new DiscoverProvider(p.code(), p.displayName())).toList());
     }
