@@ -111,7 +111,7 @@ fun SourceScreen(sourceId: Long, initialListing: Listing = Listing.POPULAR, init
     val genres = rememberLoad(sourceId) { source?.let { withContext(Dispatchers.IO) { Genres.of(it) } }.orEmpty() }
 
     fun loadMore() {
-        model.loadMore(source ?: return, SourceListModel.Key(listing, query, genreIndex))
+        model.loadMore(app, source ?: return, SourceListModel.Key(listing, query, genreIndex))
     }
 
     fun show(l: Listing, genre: Genre? = null) {
@@ -245,7 +245,7 @@ internal class SourceListModel : ViewModel() {
         return true
     }
 
-    fun loadMore(s: CatalogueSource, k: Key) {
+    fun loadMore(app: App, s: CatalogueSource, k: Key) {
         if (k != key) select(k)
         if (loading || !hasNext) return
         loading = true
@@ -254,22 +254,33 @@ internal class SourceListModel : ViewModel() {
         val gen = generation
         job = viewModelScope.launch {
             try {
-                val result: MangasPage = withContext(Dispatchers.IO) {
-                    when (k.listing) {
-                        Listing.POPULAR -> s.getPopularManga(next)
-                        Listing.LATEST -> s.getLatestUpdates(next)
-                        Listing.SEARCH -> s.getSearchManga(next, k.query, s.getFilterList())
-                        Listing.GENRE -> {
-                            val (genre, filters) = Genres.filtersFor(s, k.genre) ?: throw IllegalStateException("Esta fonte não tem essa categoria")
-                            withContext(Dispatchers.Main) { if (gen == generation) genreName = genre.name }
-                            s.getSearchManga(next, "", filters)
+                var pageNo = next
+                var result: MangasPage
+                var visible: List<SManga>
+                // uma página inteira de títulos +18 escondidos: busca a seguinte (até 3), para a rolagem não parar
+                var tries = 0
+                while (true) {
+                    val n = pageNo
+                    result = withContext(Dispatchers.IO) {
+                        when (k.listing) {
+                            Listing.POPULAR -> s.getPopularManga(n)
+                            Listing.LATEST -> s.getLatestUpdates(n)
+                            Listing.SEARCH -> s.getSearchManga(n, k.query, s.getFilterList())
+                            Listing.GENRE -> {
+                                val (genre, filters) = Genres.filtersFor(s, k.genre) ?: throw IllegalStateException("Esta fonte não tem essa categoria")
+                                withContext(Dispatchers.Main) { if (gen == generation) genreName = genre.name }
+                                s.getSearchManga(n, "", filters)
+                            }
                         }
                     }
+                    visible = app.adultFilter.filter(s, result.mangas, verify = k.listing != Listing.SEARCH)
+                    if (gen != generation) return@launch
+                    if (visible.isNotEmpty() || !result.hasNextPage || result.mangas.isEmpty() || ++tries >= 3) break
+                    pageNo++
                 }
-                if (gen != generation) return@launch
                 val known = items.map { it.url }.toHashSet()
-                items += result.mangas.filter { known.add(it.url) }
-                page = next
+                items += visible.filter { known.add(it.url) }
+                page = pageNo
                 hasNext = result.hasNextPage && result.mangas.isNotEmpty()
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -333,7 +344,7 @@ internal class GlobalSearchModel : ViewModel() {
     private var job: Job? = null
 
     /** Pesquisa [query] em [sources]; não faz nada se for a mesma pesquisa que já está na tela. */
-    fun search(query: String, sources: List<CatalogueSource>) {
+    fun search(app: App, query: String, sources: List<CatalogueSource>) {
         val k = query to sources.map { it.id }
         if (k == key) return
         key = k
@@ -347,7 +358,7 @@ internal class GlobalSearchModel : ViewModel() {
                 async(Dispatchers.IO) {
                     gate.withPermit {
                         val r = try {
-                            SearchState.Done(withTimeout(45_000) { s.getSearchManga(1, query, s.getFilterList()) }.mangas)
+                            SearchState.Done(app.adultFilter.filter(s, withTimeout(45_000) { s.getSearchManga(1, query, s.getFilterList()) }.mangas, verify = false))
                         } catch (e: Throwable) {
                             if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
                             SearchState.Failed(if (e is kotlinx.coroutines.TimeoutCancellationException) "demorou demais" else e.friendly())
@@ -394,7 +405,7 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
 
     LaunchedEffect(Unit) { if (initial.isNotBlank()) { catalogPrefs.addRecentSearch(initial); recent = catalogPrefs.recentSearches } }
 
-    LaunchedEffect(query, sources) { model.search(query, sources) }
+    LaunchedEffect(query, sources) { model.search(app, query, sources) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(

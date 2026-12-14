@@ -78,7 +78,7 @@ data class SourceEval(
 }
 
 /** Banco local (SQLite). Cada escrita incrementa [changes], que as telas observam para recarregar. */
-class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 3) {
+class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4) {
 
     private val _changes = MutableStateFlow(0)
     val changes: StateFlow<Int> = _changes
@@ -106,6 +106,16 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 3)
         db.execSQL("CREATE INDEX ix_chapter_manga ON chapter(manga_id)")
         db.execSQL("CREATE INDEX ix_chapter_last_read ON chapter(last_read)")
         createSourceEval(db)
+        createTitleRating(db)
+    }
+
+    /** Veredito +18 de títulos de fontes "MIXED" (comuns com alguns títulos adultos), por fonte e endereço. */
+    private fun createTitleRating(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE title_rating(
+                source_id INTEGER NOT NULL, url TEXT NOT NULL, adult INTEGER NOT NULL, checked_at INTEGER NOT NULL,
+                PRIMARY KEY(source_id, url))""",
+        )
     }
 
     private fun createSourceEval(db: SQLiteDatabase) {
@@ -128,6 +138,29 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 3)
             db.execSQL("ALTER TABLE chapter ADD COLUMN memo TEXT")
         }
         if (oldVersion < 3) createSourceEval(db) // caçador de fontes
+        if (oldVersion < 4) createTitleRating(db) // filtro +18 por título
+    }
+
+    /** Vereditos +18 já conhecidos dos títulos [urls] da fonte (url → adulto). */
+    suspend fun titleRatings(sourceId: Long, urls: Collection<String>): Map<String, Boolean> = io {
+        if (urls.isEmpty()) return@io emptyMap()
+        val out = HashMap<String, Boolean>()
+        urls.distinct().chunked(400).forEach { part ->
+            rawQuery(
+                "SELECT url, adult FROM title_rating WHERE source_id = ? AND url IN (${part.joinToString(",") { "?" }})",
+                arrayOf(sourceId.toString()) + part.toTypedArray(),
+            ).use { c -> while (c.moveToNext()) out[c.getString(0)] = c.getInt(1) == 1 }
+        }
+        out
+    }
+
+    suspend fun saveTitleRating(sourceId: Long, url: String, adult: Boolean) = io {
+        insertWithOnConflict("title_rating", null, ContentValues().apply {
+            put("source_id", sourceId)
+            put("url", url)
+            put("adult", if (adult) 1 else 0)
+            put("checked_at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     private fun changed() {
