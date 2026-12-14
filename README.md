@@ -509,6 +509,16 @@ correta; a inclusão do serviço não garante acesso a cada site.
 Referências: [Compose oficial do Suwayomi](https://github.com/Suwayomi/Suwayomi-Server-docker/blob/main/docker-compose.yml)
 e [variáveis do contêiner](https://github.com/Suwayomi/Suwayomi-Server-docker#environment-variables).
 
+#### Filtro +18 por título
+
+Com o modo +18 desligado, as extensões só de conteúdo adulto ficam escondidas. Algumas fontes comuns misturam alguns
+títulos adultos no catálogo (o repositório as marca como **MIXED**, por exemplo Nexus Mangás e Nexus Toons). Nelas,
+cada título do **Explorar** (populares, lançamentos, categorias e "Ver tudo") é conferido pelos gêneros antes de
+aparecer: Hentai, Adulto, +18, Smut, Erótico, Pornográfico e parecidos escondem o título ("Ecchi" e "Mature" não
+contam). O resultado fica salvo no banco, então cada título só é conferido uma vez; na primeira visita a uma fonte
+dessas o catálogo pode demorar alguns segundos a mais. Na **pesquisa** valem os títulos já conferidos e o nome (conferir
+todos deixaria a pesquisa lenta). Abrir um título também registra o resultado. Com o modo +18 ligado, nada é filtrado.
+
 #### Caçador de fontes e nota de qualidade
 
 Na página do título, **Caçar a melhor fonte** procura a obra em todas as fontes e monta um ranking de qualidade:
@@ -639,7 +649,7 @@ cd backend
 ./mvnw test
 ```
 
-122 testes (JUnit 5 + AssertJ + Mockito). Os de integração usam **Testcontainers** com PostgreSQL 16
+129 testes (JUnit 5 + AssertJ + Mockito). Os de integração usam **Testcontainers** com PostgreSQL 16
 real e as migrations Flyway, portanto exigem Docker em execução. Nenhum teste acessa sites externos:
 os provedores são exercitados com respostas HTTP simuladas.
 
@@ -654,6 +664,7 @@ os provedores são exercitados com respostas HTTP simuladas.
 | Nota de qualidade, teste real de leitura e seleção de extensões | `SourceScoreTest`, `SourceEvaluatorTest`, `SourceHunterServiceTest` |
 | Caçada com Suwayomi simulado (instalar/desinstalar, cancelar, +18, reinício) | `SourceHuntIntegrationTest` |
 | Busca em todas as extensões (ranking, sempre desinstala, cancelar, limite, uma por vez) | `ExtensionSearchIntegrationTest` |
+| Filtro +18 por título em fontes "MIXED" (gêneros, nome, veredito salvo, modo +18) | `AdultTitlesRulesTest`, `AdultTitlesIntegrationTest` |
 | Progresso de leitura e capítulo seguinte | `ReadingProgressIntegrationTest` |
 | Leitura de CBZ, pasta, PDF, integridade do CBZ, CBR | `ArchiveReadersTest`, `LocalImportIntegrationTest` |
 | Path traversal, Zip Slip, symlinks, SSRF, autenticação e CSRF | `PathGuardTest`, `SecurityAndApiIntegrationTest` |

@@ -54,6 +54,8 @@ val RepoExtension.adult: Boolean get() = strictNsfw || ExtensionManager.isAdult(
 data class InstalledExtension(
     val pkg: String, val name: String, val versionCode: Long, val versionName: String, val lang: String, val nsfw: Boolean,
     val sources: List<Source>, val error: String?, val adult: Boolean = false,
+    /** Fonte comum com alguns títulos +18 ("MIXED" no repositório): os títulos são conferidos um a um. */
+    val mixed: Boolean = false,
 )
 
 const val KEIYOUSHI_REPO = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json"
@@ -138,6 +140,9 @@ class ExtensionManager(private val context: Context, private val network: Networ
         return allSources().filter { val l = it.lang.lowercase(); l in langs || l == "all" || l == "other" || l == "" }
             .sortedWith(compareBy({ langOrder(it.lang) }, { it.name.lowercase() }))
     }
+
+    /** A fonte tem alguns títulos +18 misturados aos comuns (os títulos dela passam pelo filtro +18). */
+    fun isMixed(sourceId: Long): Boolean = _installed.value.any { e -> e.mixed && e.sources.any { it.id == sourceId } }
 
     fun source(id: Long): Source? = _installed.value.firstNotNullOfOrNull { e -> e.sources.firstOrNull { it.id == id } }
 
@@ -402,7 +407,10 @@ class ExtensionManager(private val context: Context, private val network: Networ
         val versionName = info.versionName.orEmpty()
         val nsfw = meta?.let { if (it.containsKey("tachiyomix.contentWarning")) it.getInt("tachiyomix.contentWarning") == 2 else it.getInt("tachiyomi.extension.nsfw") == 1 } ?: false
 
-        fun failed(reason: String) = InstalledExtension(info.packageName, name, versionCode, versionName, "", nsfw, emptyList(), reason, adult)
+        // contentWarning: 0 = livre, 1 = "MIXED" (alguns títulos +18), 2 = só adulto; no formato antigo, o selo nsfw
+        val mixed = !adult && (meta?.let { if (it.containsKey("tachiyomix.contentWarning")) it.getInt("tachiyomix.contentWarning") == 1 else nsfw } ?: false)
+
+        fun failed(reason: String) = InstalledExtension(info.packageName, name, versionCode, versionName, "", nsfw, emptyList(), reason, adult, mixed)
 
         if (app == null || meta == null) return failed("APK sem metadados")
         val lib = meta.getFloat("tachiyomix.extensionLib").takeUnless { it == 0f }?.toString()?.toDouble()
@@ -423,7 +431,7 @@ class ExtensionManager(private val context: Context, private val network: Networ
                 }
             val langs = sources.map { it.lang }.toSet()
             InstalledExtension(
-                info.packageName, name, versionCode, versionName, if (langs.size == 1) langs.first() else "all", nsfw, sources, null, adult,
+                info.packageName, name, versionCode, versionName, if (langs.size == 1) langs.first() else "all", nsfw, sources, null, adult, mixed,
             )
         } catch (e: Throwable) {
             Log.e(TAG, "Falha ao carregar ${info.packageName}", e)

@@ -15,6 +15,7 @@ import com.mangaverse.mobile.data.Db
 import com.mangaverse.mobile.data.DownloadManager
 import com.mangaverse.mobile.data.PageFetcher
 import com.mangaverse.mobile.data.PageKeyer
+import com.mangaverse.mobile.data.AdultFilter
 import com.mangaverse.mobile.data.SourceHunter
 import com.mangaverse.mobile.ext.ExtensionManager
 import com.mangaverse.mobile.notify.Notifications
@@ -41,6 +42,7 @@ class App : Application(), SingletonImageLoader.Factory {
     lateinit var updater: AppUpdater
     lateinit var notifications: Notifications
     lateinit var hunter: SourceHunter
+    lateinit var adultFilter: AdultFilter
 
     override fun onCreate() {
         super.onCreate()
@@ -64,6 +66,7 @@ class App : Application(), SingletonImageLoader.Factory {
         downloads = DownloadManager(this, extensions, scope)
         extensions.init()
         hunter = SourceHunter(this)
+        adultFilter = AdultFilter(this)
         // caçada interrompida (app fechado no meio): remove as extensões que ela instalou só para testar
         scope.launch { runCatching { hunter.cleanupLeftovers() } }
         updater = AppUpdater(this, network, scope)

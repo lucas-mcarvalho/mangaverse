@@ -223,6 +223,7 @@ public class SourceManagementService {
             p.setName(Json.text(s, "name"));
             p.setAdult(AdultContent.isAdult(Json.text(s, "name"), Json.text(s.path("extension"), "pkgName"), Json.text(s, "contentWarning"))
                     || AdultContent.isAdultName(Json.text(s.path("extension"), "name")));
+            p.setMixedContent(AdultContent.isMixed(Json.text(s, "contentWarning")));
             p.setSupportsLatest(!s.path("supportsLatest").isBoolean() || s.path("supportsLatest").asBoolean());
             p.setLanguage(lang);
             p.setExternalRef(id);

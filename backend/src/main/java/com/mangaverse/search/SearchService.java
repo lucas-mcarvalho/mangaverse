@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.mangaverse.provider.AdultTitles;
 import com.mangaverse.content.ContentSourceRepository;
 import com.mangaverse.provider.Provider;
 import com.mangaverse.provider.ProviderRegistry;
@@ -49,8 +50,11 @@ public class SearchService {
     private final SettingsService settings;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    private final AdultTitles adultTitles;
+
     public SearchService(ProviderRegistry registry, ProviderService providerService, ProviderRepository providerRepository,
-                         ContentSourceRepository contentSources, SettingsService settings) {
+                         ContentSourceRepository contentSources, SettingsService settings, AdultTitles adultTitles) {
+        this.adultTitles = adultTitles;
         this.registry = registry;
         this.providerService = providerService;
         this.providerRepository = providerRepository;
@@ -89,7 +93,8 @@ public class SearchService {
             try {
                 List<RemoteTitle> found = futures.get(p.code()).join();
                 took = elapsed(started.get(p.code()));
-                List<RemoteTitle> filtered = found.stream()
+                // títulos +18 de fontes "MIXED": só os já conhecidos e pelo nome (conferir todos deixaria a pesquisa lenta)
+                List<RemoteTitle> filtered = adultTitles.filter(p.code(), found, false).stream()
                         .filter(t -> typeFilter.isEmpty() || t.type() == null || typeFilter.contains(t.type()))
                         .toList();
                 all.addAll(filtered);

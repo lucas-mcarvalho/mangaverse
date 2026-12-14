@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.mangaverse.provider.AdultTitles;
 import com.mangaverse.provider.ProviderRegistry;
 import com.mangaverse.provider.ProviderService;
 import com.mangaverse.provider.spi.ContentProvider;
@@ -29,8 +30,11 @@ public class TitleController {
     private final ContentSourceRepository sources;
     private final SettingsService settings;
 
+    private final AdultTitles adultTitles;
+
     public TitleController(ProviderRegistry registry, ProviderService providerService, ContentSourceRepository sources,
-                           SettingsService settings) {
+                           SettingsService settings, AdultTitles adultTitles) {
+        this.adultTitles = adultTitles;
         this.registry = registry;
         this.providerService = providerService;
         this.sources = sources;
@@ -47,6 +51,7 @@ public class TitleController {
                                @RequestParam(value = "lang", required = false) Set<String> lang) {
         ContentProvider provider = registry.require(providerCode);
         RemoteTitleDetails details = providerService.details(providerCode, externalId);
+        adultTitles.record(providerCode, externalId, details.title(), details.genres());
         Set<String> languages = lang == null || lang.isEmpty() ? new LinkedHashSet<>(settings.languages()) : lang;
         List<RemoteChapter> chapters = List.of();
         String chaptersError = null;

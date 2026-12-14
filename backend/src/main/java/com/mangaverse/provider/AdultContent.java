@@ -17,6 +17,11 @@ public final class AdultContent {
     private AdultContent() {
     }
 
+    /** Aviso de conteúdo "MIXED": fonte comum com alguns títulos adultos. */
+    public static boolean isMixed(String contentWarning) {
+        return contentWarning != null && contentWarning.toUpperCase(java.util.Locale.ROOT).contains("MIXED");
+    }
+
     public static boolean isAdultName(String name) {
         return name != null && ADULT_NAME.matcher(name).find();
     }

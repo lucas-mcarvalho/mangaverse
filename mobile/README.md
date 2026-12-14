@@ -75,6 +75,15 @@ debug dela, e o Android recusa atualizar um app com assinatura diferente.
   - **Caçar a melhor fonte** (menu ⋮): veja abaixo.
 - **Downloads:** fila com progresso. Os capítulos baixados abrem sem internet.
 
+## Filtro +18 por título
+
+Com o modo +18 desligado, as extensões só de conteúdo adulto ficam escondidas. Algumas fontes comuns misturam alguns
+títulos adultos (o repositório as marca como "MIXED", por exemplo Nexus Mangás e Nexus Toons). Nelas, cada título do
+Início e do Explorar é conferido pelos gêneros antes de aparecer (Hentai, Adulto, +18, Smut, Erótico… "Ecchi" e
+"Mature" não contam). O resultado fica salvo no aparelho, então cada título só é conferido uma vez; na primeira vez a
+lista dessas fontes pode demorar alguns segundos a mais. Na pesquisa valem os títulos já conferidos e o nome. Com o
+modo +18 ligado, nada é filtrado.
+
 ## Buscar em todas as extensões
 
 Na aba **Pesquisar**, o ícone de globo com lupa (ou o botão que aparece quando nenhuma fonte instalada acha o título)

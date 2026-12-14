@@ -20,6 +20,7 @@ suspend fun refreshManga(app: App, manga: Manga, fetchDetails: Boolean): Int {
         // algumas fontes devolvem um SManga novo sem a url
         if (update.manga.url.isBlank()) update.manga.url = manga.url
         app.db.updateDetails(manga.id, update.manga)
+        app.adultFilter.record(manga.source, manga.url, runCatching { update.manga.title }.getOrNull()?.ifBlank { null } ?: manga.title, update.manga.genre)
     }
     return app.db.syncChapters(manga.id, update.chapters)
 }

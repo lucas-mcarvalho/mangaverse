@@ -46,6 +46,8 @@ public class Provider {
     private String defaultContentType;
     /** Fonte só de conteúdo adulto: escondida com o modo +18 desligado. */
     private boolean adult;
+    /** Fonte comum com alguns títulos +18 ("MIXED"): os títulos dela passam pelo filtro +18 um a um. */
+    private boolean mixedContent;
     private boolean supportsLatest = true;
     private Instant createdAt;
     private Instant updatedAt;
@@ -99,6 +101,8 @@ public class Provider {
     public void setDefaultContentType(String defaultContentType) { this.defaultContentType = defaultContentType; }
     public boolean isAdult() { return adult || AdultContent.isAdultName(name); }
     public void setAdult(boolean adult) { this.adult = adult; }
+    public boolean isMixedContent() { return mixedContent && !isAdult(); }
+    public void setMixedContent(boolean mixedContent) { this.mixedContent = mixedContent; }
     public boolean isSupportsLatest() { return supportsLatest; }
     public void setSupportsLatest(boolean supportsLatest) { this.supportsLatest = supportsLatest; }
 

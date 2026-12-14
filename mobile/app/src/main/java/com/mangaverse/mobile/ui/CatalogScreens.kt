@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.mangaverse.mobile.App
 import com.mangaverse.mobile.app
 import com.mangaverse.mobile.data.CoverModel
 import com.mangaverse.mobile.ext.ExtensionManager
@@ -111,11 +112,14 @@ object CatalogCache {
         return block().also { map[key] = Entry(System.currentTimeMillis(), it) }
     }
 
-    suspend fun listing(s: CatalogueSource, listing: Listing, force: Boolean = false): List<SManga> = cached("${s.id}:$listing", force) {
-        withContext(Dispatchers.IO) {
-            withTimeout(45_000) { if (listing == Listing.LATEST) s.getLatestUpdates(1) else s.getPopularManga(1) }.mangas
+    /** Primeira página de populares/recentes, já sem os títulos +18 quando o modo +18 está desligado. */
+    suspend fun listing(app: App, s: CatalogueSource, listing: Listing, force: Boolean = false): List<SManga> =
+        cached("${s.id}:$listing:${app.extensions.adultMode}", force) {
+            val mangas = withContext(Dispatchers.IO) {
+                withTimeout(45_000) { if (listing == Listing.LATEST) s.getLatestUpdates(1) else s.getPopularManga(1) }.mangas
+            }
+            app.adultFilter.filter(s, mangas)
         }
-    }
 
     suspend fun genres(s: CatalogueSource, force: Boolean = false): List<Genre> = cached("${s.id}:genres", force) {
         withContext(Dispatchers.IO) { Genres.of(s) }
@@ -173,7 +177,7 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
             ) { Button(goToExtensions) { Text("Instalar extensões") } }
             else -> PullToRefreshBox(false, { tick++ }, Modifier.fillMaxSize()) {
                 val force = tick > 0
-                val popular = rememberLoad(main.id, tick) { CatalogCache.listing(main, Listing.POPULAR, force) }
+                val popular = rememberLoad(main.id, tick) { CatalogCache.listing(app, main, Listing.POPULAR, force) }
                 val others = remember(sources, main) {
                     sources.filter { it.id != main.id }
                         .sortedBy { if (it.lang == main.lang) 0 else 1 }
@@ -317,7 +321,8 @@ private fun MangaLazyRow(list: List<SManga>, sourceId: Long) {
 @Composable
 private fun MangaRow(title: String, subtitle: String?, source: CatalogueSource, listing: Listing, tick: Int) {
     val nav = LocalNav.current
-    val load = rememberLoad(source.id, listing, tick) { CatalogCache.listing(source, listing, tick > 0) }
+    val app = LocalContext.current.app
+    val load = rememberLoad(source.id, listing, tick) { CatalogCache.listing(app, source, listing, tick > 0) }
     Section(title, subtitle, onSeeAll = { nav.source(source.id, listing) }) {
         ListingContent(load) { list -> MangaLazyRow(list, source.id) }
     }
