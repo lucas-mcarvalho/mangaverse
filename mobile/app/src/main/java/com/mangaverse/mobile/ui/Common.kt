@@ -1,6 +1,15 @@
 package com.mangaverse.mobile.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,15 +93,23 @@ fun ErrorBox(message: String, modifier: Modifier = Modifier, onRetry: (() -> Uni
         Text(message, color = Muted, textAlign = TextAlign.Center)
         if (onRetry != null) {
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = Surface2)) { Text("Tentar novamente") }
+            Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = Surface2)) { Text("Tentar novamente") }
         }
     }
 }
 
 @Composable
 fun Cover(sourceId: Long, url: String?, modifier: Modifier = Modifier) {
-    Box(modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Surface2)) {
-        if (!url.isNullOrBlank()) AsyncImage(CoverModel(sourceId, url), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    val shape = RoundedCornerShape(5.dp)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Box(modifier.aspectRatio(2f / 3f).clip(shape).background(Surface2).border(1.dp, Color.White.copy(.12f), shape), contentAlignment = Alignment.Center) {
+        Text("MV", fontFamily = DisplayFace, color = Muted, fontSize = 16.sp)
+        if (!url.isNullOrBlank()) {
+            val request = remember(context, sourceId, url) {
+                ImageRequest.Builder(context).data(CoverModel(sourceId, url)).crossfade(180).build()
+            }
+            AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
     }
 }
 
@@ -102,24 +119,25 @@ fun TitleCard(
     title: String, sourceId: Long, cover: String?, subtitle: String? = null, progress: Float? = null, badge: String? = null,
     width: Dp? = null, onClick: () -> Unit,
 ) {
-    Column((if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)) {
+    Column((if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clip(RoundedCornerShape(5.dp)).coverTap(onClick)) {
         Box {
             Cover(sourceId, cover, Modifier.fillMaxWidth())
             if (badge != null) {
                 Text(
-                    badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Accent).padding(horizontal = 6.dp, vertical = 2.dp),
+                    badge, color = Canvas, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(3.dp)).background(AccentLight).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
             if (progress != null && progress > 0f) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))))
+                val fraction by animateFloatAsState(progress.coerceIn(0f, 1f), label = "Leitura")
                 LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) }, color = AccentLight, trackColor = Color.White.copy(alpha = .2f),
+                    progress = { fraction }, color = AccentLight, trackColor = Color.White.copy(alpha = .2f),
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
                 )
             }
         }
-        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
+        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp))
         if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = Muted, modifier = Modifier.padding(horizontal = 2.dp))
         Spacer(Modifier.size(4.dp))
     }
@@ -127,15 +145,17 @@ fun TitleCard(
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+    Text(text, fontFamily = DisplayFace, fontSize = 20.sp, fontWeight = FontWeight.Black, modifier = modifier.padding(horizontal = 16.dp, vertical = 10.dp))
 }
 
 @Composable
 fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val fill by animateColorAsState(if (selected) AccentLight else Surface2, label = "Filtro")
+    val ink by animateColorAsState(if (selected) Canvas else Color(0xFFE1E6EF), label = "Texto do filtro")
     Text(
-        text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else Color(0xFFD4D4D8),
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) Accent else Surface2).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+        text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ink,
+        modifier = Modifier.semantics { this.selected = selected }.clip(RoundedCornerShape(8.dp))
+            .background(fill).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -151,8 +171,10 @@ fun <T> rememberQuery(vararg keys: Any?, block: suspend () -> T): T? {
 
 @Composable
 fun EmptyState(title: String, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Column(modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, textAlign = TextAlign.Center)
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Nori(Pose.SEARCH, Modifier.size(104.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(title, fontFamily = DisplayFace, fontWeight = FontWeight.Black, fontSize = 22.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(text, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center)
         if (action != null) {

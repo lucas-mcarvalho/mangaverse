@@ -3,6 +3,8 @@ package com.mangaverse.mobile.ui
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 
 /** Cor de destaque escolhida em Ajustes → Aparência (botões, abas, barras de progresso…). */
 enum class AccentColor(val label: String, val main: Color, val light: Color) {
+    CORAL("Coral", Color(0xFFC33B30), Color(0xFFFF806B)),
     PURPLE("Roxo", Color(0xFF7C3AED), Color(0xFFA78BFA)),
     BLUE("Azul", Color(0xFF2563EB), Color(0xFF60A5FA)),
     CYAN("Ciano", Color(0xFF0891B2), Color(0xFF22D3EE)),
@@ -24,7 +27,7 @@ enum class AccentColor(val label: String, val main: Color, val light: Color) {
 
 /** Tons do fundo e dos cartões. */
 enum class BackgroundTone(val label: String, val canvas: Color, val surface1: Color, val surface2: Color, val line: Color) {
-    DEFAULT("Escuro", Color(0xFF0B0B10), Color(0xFF101018), Color(0xFF1E1E2B), Color(0xFF2A2A3B)),
+    DEFAULT("Escuro", Color(0xFF0C1019), Color(0xFF121824), Color(0xFF1D2636), Color(0xFF343F51)),
     AMOLED("Preto (AMOLED)", Color(0xFF000000), Color(0xFF0A0A0A), Color(0xFF1A1A1A), Color(0xFF262626)),
     NAVY("Azul-noite", Color(0xFF0B1120), Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF334155)),
 }
@@ -36,7 +39,7 @@ enum class BackgroundTone(val label: String, val canvas: Color, val surface1: Co
 object AppTheme {
     private var prefs: SharedPreferences? = null
 
-    var accent by mutableStateOf(AccentColor.PURPLE)
+    var accent by mutableStateOf(AccentColor.CORAL)
         private set
     var background by mutableStateOf(BackgroundTone.DEFAULT)
         private set
@@ -44,7 +47,7 @@ object AppTheme {
     fun init(context: Context) {
         val p = context.getSharedPreferences("theme", Context.MODE_PRIVATE)
         prefs = p
-        accent = AccentColor.entries.firstOrNull { it.name == p.getString("accent", null) } ?: AccentColor.PURPLE
+        accent = AccentColor.entries.firstOrNull { it.name == p.getString("accent", null) } ?: AccentColor.CORAL
         background = BackgroundTone.entries.firstOrNull { it.name == p.getString("background", null) } ?: BackgroundTone.DEFAULT
     }
 
@@ -67,14 +70,19 @@ val Line: Color get() = AppTheme.background.line
 val Accent: Color get() = AppTheme.accent.main
 val AccentLight: Color get() = AppTheme.accent.light
 val Pink = Color(0xFFF472B6)
-val Muted = Color(0xFFA1A1AA)
-private val OnSurface = Color(0xFFE4E4E7)
+val Muted = Color(0xFFACB6C6)
+private val OnSurface = Color(0xFFFFF8EF)
 
 @Composable
 fun MangaTheme(content: @Composable () -> Unit) {
+    val type = Typography()
     MaterialTheme(
+        typography = type.copy(
+            titleLarge = type.titleLarge.copy(fontFamily = DisplayFace, fontWeight = FontWeight.Black),
+            headlineSmall = type.headlineSmall.copy(fontFamily = DisplayFace, fontWeight = FontWeight.Black),
+        ),
         colorScheme = darkColorScheme(
-            primary = Accent, onPrimary = Color.White, secondary = AccentLight, background = Canvas, surface = Surface1,
+            primary = AccentLight, onPrimary = Color(0xFF0A0D14), secondary = AccentLight, background = Canvas, onBackground = OnSurface, surface = Surface1,
             surfaceVariant = Surface2, onSurface = OnSurface, onSurfaceVariant = Muted, outline = Line,
             surfaceContainer = Surface1, surfaceContainerHigh = Surface2, surfaceContainerHighest = Surface2,
             secondaryContainer = Accent.copy(alpha = .35f), onSecondaryContainer = Color.White,

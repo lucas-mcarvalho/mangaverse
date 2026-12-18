@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,10 +21,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.absoluteValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
@@ -50,20 +57,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.mangaverse.mobile.App
 import com.mangaverse.mobile.app
-import com.mangaverse.mobile.data.CoverModel
 import com.mangaverse.mobile.ext.ExtensionManager
 import com.mangaverse.mobile.ext.Genre
 import com.mangaverse.mobile.ext.Genres
@@ -151,11 +153,11 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
-                Column {
-                    Text("MangaVerse", fontWeight = FontWeight.Bold)
+                Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = main != null) { pickSource = true }) {
+                    Masthead()
                     if (main != null) {
-                        Row(Modifier.clip(RoundedCornerShape(6.dp)).clickable { pickSource = true }, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Catálogo: ${main.name}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(main.name, modifier = Modifier.weight(1f, fill = false), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Default.ArrowDropDown, "Trocar a fonte do catálogo", tint = Muted, modifier = Modifier.size(18.dp))
                         }
                     }
@@ -163,7 +165,7 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
             },
             actions = {
                 IconButton(openSearch) { Icon(Icons.Default.Search, "Pesquisar") }
-                IconButton({ nav.guide() }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Guia do app") }
+                IconButton({ nav.guide() }) { Nori(Pose.WAVE, Modifier.size(36.dp).semantics { contentDescription = "Guia do app com Nori" }) }
                 IconButton({ nav.settings() }) { Icon(Icons.Default.Settings, "Ajustes e atualizações") }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas),
@@ -171,9 +173,8 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
         when {
             !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AccentLight) }
             main == null -> EmptyState(
-                "Bem-vindo ao MangaVerse",
-                "O catálogo vem das extensões (as mesmas do Tachiyomi/Mihon). Instale as fontes que você usa, como Manga Livre, " +
-                    "Mugiwaras ou MangaDex, e os destaques, lançamentos e categorias aparecem aqui.",
+                "Escolha sua primeira fonte",
+                "Instale uma extensão para ver os destaques e lançamentos de um site de mangás. Toque no Nori lá em cima para abrir o guia.",
             ) { Button(goToExtensions) { Text("Instalar extensões") } }
             else -> PullToRefreshBox(false, { tick++ }, Modifier.fillMaxSize()) {
                 val force = tick > 0
@@ -184,29 +185,23 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
                         .take(4)
                 }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
-                    item(key = "search") { SearchBox(openSearch) }
+                    item(key = "featured-${main.id}") {
+                        ListingContent(popular, height = 216.dp) { list ->
+                            Spotlight(list.take(8), main.id, onAll = { nav.source(main.id, Listing.POPULAR) }) { manga ->
+                                openRemote(app, nav, main.id, manga, scope)
+                            }
+                        }
+                    }
 
                     val reading = history.orEmpty().take(12)
                     if (reading.isNotEmpty()) item(key = "reading") {
                         Section("Continue lendo", onSeeAll = null) {
-                            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(reading, key = { it.manga.id }) { h ->
                                     TitleCard(
                                         h.manga.title, h.manga.source, h.manga.thumbnailUrl, subtitle = h.chapter.name,
                                         progress = if (h.total > 0) h.readCount.toFloat() / h.total else null, width = 108.dp,
                                     ) { nav.manga(h.manga.id) }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "featured-${main.id}") {
-                        Section("Em alta", subtitle = main.name, onSeeAll = { nav.source(main.id, Listing.POPULAR) }) {
-                            ListingContent(popular, height = 180.dp) { list ->
-                                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    itemsIndexed(list.take(8), key = { _, m -> m.url }) { i, m ->
-                                        HeroCard(i + 1, m, main.id) { openRemote(app, nav, main.id, m, scope) }
-                                    }
                                 }
                             }
                         }
@@ -261,25 +256,12 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
     }
 }
 
-/** Caixa de pesquisa do Início (abre a aba Pesquisar). */
-@Composable
-private fun SearchBox(onClick: () -> Unit) {
-    Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Surface2)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Default.Search, null, tint = Muted, modifier = Modifier.size(20.dp))
-        Text("  Pesquisar em todas as fontes", color = Muted, fontSize = 14.sp)
-    }
-}
-
 @Composable
 private fun Section(title: String, subtitle: String? = null, onSeeAll: (() -> Unit)?, content: @Composable () -> Unit) {
     Column(Modifier.padding(top = 14.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontFamily = DisplayFace, fontSize = 21.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) Text(subtitle, color = Muted, fontSize = 12.sp, maxLines = 1)
             }
             if (onSeeAll != null) TextButton(onSeeAll) { Text("Ver tudo", color = AccentLight) }
@@ -310,7 +292,7 @@ private fun MangaLazyRow(list: List<SManga>, sourceId: Long) {
     val app = LocalContext.current.app
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(list.take(24), key = { it.url }) { m ->
             TitleCard(m.title, sourceId, m.thumbnail_url, width = 108.dp) { openRemote(app, nav, sourceId, m, scope) }
         }
@@ -328,24 +310,56 @@ private fun MangaRow(title: String, subtitle: String?, source: CatalogueSource, 
     }
 }
 
-/** Destaque grande: capa, posição e gêneros sobre a própria capa desfocada. */
+/** A capa acompanha o arrasto em um plano diferente da página. */
 @Composable
-private fun HeroCard(rank: Int, m: SManga, sourceId: Long, onClick: () -> Unit) {
-    val thumb = m.thumbnail_url
-    Box(Modifier.width(300.dp).height(180.dp).clip(RoundedCornerShape(16.dp)).background(Surface2).clickable(onClick = onClick)) {
-        if (!thumb.isNullOrBlank()) {
-            AsyncImage(CoverModel(sourceId, thumb), null, Modifier.fillMaxSize().blur(16.dp), contentScale = ContentScale.Crop, alpha = .5f)
-        }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Canvas.copy(alpha = .92f), Canvas.copy(alpha = .35f)))))
-        Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(100.dp)) { Cover(sourceId, thumb, Modifier.fillMaxWidth()) }
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("#$rank EM ALTA", color = AccentLight, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text(m.title, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White)
-                m.genre?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+private fun Spotlight(list: List<SManga>, sourceId: Long, onAll: () -> Unit, onOpen: (SManga) -> Unit) {
+    val pager = rememberPagerState { list.size }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        HorizontalPager(
+            state = pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp,
+            key = { list[it].url },
+        ) { index ->
+            val manga = list[index]
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface2)
+                    .inkPanel().coverTap { onOpen(manga) }.padding(horizontal = 16.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 14.dp)) {
+                    Text("EM ALTA", color = AccentLight, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 2.sp)
+                    Text(
+                        (index + 1).toString().padStart(2, '0'), fontFamily = DisplayFace, fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.Black, fontSize = 48.sp, lineHeight = 48.sp, color = AccentLight,
+                    )
+                    Text(manga.title, fontFamily = DisplayFace, fontWeight = FontWeight.Black, fontSize = 23.sp,
+                        lineHeight = 25.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White)
+                    manga.genre?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, color = Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+                Box(Modifier.weight(.78f), contentAlignment = Alignment.Center) {
+                    Cover(sourceId, manga.thumbnail_url, Modifier.widthIn(max = 136.dp).fillMaxWidth().graphicsLayer {
+                        val offset = (pager.currentPage - index + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                        translationX = size.width * offset * .25f
+                        rotationZ = 4f - 6f * offset
+                        scaleX = 1f - .1f * offset.absoluteValue
+                        scaleY = scaleX
+                    })
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f, fill = false).widthIn(max = 132.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(list.size) { i ->
+                    Box(Modifier.weight(1f).height(3.dp).graphicsLayer {
+                        val distance = (pager.currentPage - i + pager.currentPageOffsetFraction).absoluteValue
+                        alpha = 1f - .78f * distance.coerceAtMost(1f)
+                    }.background(AccentLight))
+                }
+            }
+            Spacer(Modifier.weight(.2f))
+            TextButton(onAll) { Text("Ver tudo em alta") }
         }
     }
 }

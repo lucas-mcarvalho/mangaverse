@@ -38,7 +38,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Explore
@@ -81,6 +86,7 @@ object GuidePrefs {
 }
 
 private class GuidePage(
+    val pose: Pose,
     val title: String,
     val text: String,
     val tips: List<String>,
@@ -88,38 +94,37 @@ private class GuidePage(
 )
 
 private val pages = listOf(
-    GuidePage(
+    GuidePage(Pose.WAVE,
         "Bem-vindo ao MangaVerse",
-        "Leia mangás, manhwas e HQs direto dos sites, usando as extensões do Tachiyomi/Mihon. Tudo fica no celular: " +
-            "biblioteca, progresso, histórico e downloads.",
-        listOf("Arraste para o lado para ver como o app funciona.", "Dá para rever este guia em Início → ⚙ Ajustes → Guia do app."),
-    ) { WelcomeArt() },
-    GuidePage(
+        "Oi, eu sou o Nori! Vou te mostrar como encontrar uma série e ler seu primeiro capítulo. Deslize para começar.",
+        listOf("Sua biblioteca, histórico e downloads ficam no celular.", "Para me chamar de novo, abra o guia em Início → Ajustes."),
+    ) { },
+    GuidePage(Pose.POINT,
         "1. Instale as fontes",
-        "O conteúdo vem das extensões. Sem nenhuma instalada, o Início fica vazio.",
+        "Primeiro, escolha onde vamos ler. Cada extensão conecta o app a um site de mangás.",
         listOf(
             "Abra a aba Explorar e toque no ícone de peça (Extensões).",
             "Em Disponíveis, instale as fontes que você usa: Manga Livre, Mugiwaras, MangaDex…",
             "Os idiomas mostrados e os repositórios ficam no ícone de ajustes das Extensões.",
         ),
     ) { ExtensionsMock() },
-    GuidePage(
+    GuidePage(Pose.POINT,
         "2. Início",
-        "O catálogo da fonte principal: continue lendo, Em alta, Lançamentos, Categorias e Populares.",
+        "Aqui eu te mostro o que está em alta. Deslize a capa para ver o próximo destaque ou toque nela para abrir a obra.",
         listOf(
             "Toque no nome da fonte, embaixo de \"MangaVerse\", para trocar o catálogo.",
             "Puxe a tela para baixo para atualizar.",
             "\"Ver tudo\" abre a lista completa com rolagem infinita.",
         ),
     ) { HomeMock() },
-    GuidePage(
+    GuidePage(Pose.SEARCH,
         "3. Pesquisar",
-        "Procura o título em todas as fontes instaladas ao mesmo tempo (ou só nas que você escolher).",
+        "Já tem uma série em mente? Digite o título e toque na lupa do teclado. Dá para pesquisar em várias fontes de uma vez.",
         listOf("As pesquisas recentes ficam salvas.", "Os atalhos de categorias levam direto aos gêneros."),
     ) { SearchMock() },
-    GuidePage(
+    GuidePage(Pose.POINT,
         "4. Página do título",
-        "Detalhes, capítulos e downloads de cada obra.",
+        "Achou sua série? Toque em “Começar a ler” ou escolha um capítulo na lista.",
         listOf(
             "Toque na capa para vê-la em tela cheia (pinça ou toque duplo para zoom).",
             "Digite o número na busca de capítulos para achar um capítulo direto.",
@@ -127,27 +132,27 @@ private val pages = listOf(
             "O menu ⋮ baixa os próximos 5 ou todos os não lidos.",
         ),
     ) { MangaMock() },
-    GuidePage(
+    GuidePage(Pose.READ,
         "5. Leitor",
-        "Toque nas bordas para virar a página e no centro para mostrar os controles.",
+        "Chegamos ao leitor! Toque nas bordas para virar a página e no centro para mostrar os controles.",
         listOf(
             "Modos: rolagem contínua (webtoon), esquerda → direita, direita → esquerda e vertical.",
             "Toque duplo ou pinça para zoom. As teclas de volume também viram a página.",
             "O ícone de lista, na barra de baixo, pula para qualquer capítulo.",
         ),
     ) { ReaderMock() },
-    GuidePage(
+    GuidePage(Pose.READ,
         "6. Biblioteca e Histórico",
-        "Toque em \"Adicionar\" num título para levá-lo à Biblioteca. O número na capa é de capítulos não lidos.",
+        "Quer guardar uma série? Toque em “Adicionar” na página da obra. O número na capa mostra quantos capítulos faltam ler.",
         listOf(
             "Na Biblioteca dá para filtrar, ordenar e procurar capítulos novos de todos de uma vez.",
             "O Histórico mostra a obra que você está lendo e o último capítulo de cada título.",
             "Os capítulos baixados abrem sem internet.",
         ),
     ) { LibraryMock() },
-    GuidePage(
+    GuidePage(Pose.WAVE,
         "7. Deixe com a sua cara",
-        "Escolha a cor do tema agora. Ela e o tom do fundo também mudam em Ajustes → Aparência.",
+        "Minha cor é o coral do meu cachecol. Qual é a sua? Toque em uma cor para testar. Depois, você pode mudar o fundo em Ajustes → Aparência.",
         emptyList(),
     ) { ThemePicker() },
 )
@@ -160,16 +165,17 @@ fun GuideScreen(onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Canvas).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Guia do app", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text("Guia do app  /  ${pager.currentPage + 1} de ${pages.size}", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             TextButton(onDone) { Text(if (last) "Fechar" else "Pular", color = Muted) }
         }
         HorizontalPager(pager, Modifier.weight(1f)) { i ->
             val page = pages[i]
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { page.mock() }
-                Text(page.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(8.dp))
-                Text(page.text, color = Color(0xFFD4D4D8), fontSize = 15.sp, textAlign = TextAlign.Center)
+                Text(page.title, fontFamily = DisplayFace, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(14.dp))
+                NoriSays(page, i == pager.currentPage)
+                Spacer(Modifier.height(14.dp))
+                page.mock()
                 if (page.tips.isNotEmpty()) {
                     Spacer(Modifier.height(14.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,7 +195,7 @@ fun GuideScreen(onDone: () -> Unit) {
                 repeat(pages.size) { i ->
                     val color by animateColorAsState(if (i == pager.currentPage) AccentLight else Line, label = "dot")
                     Box(
-                        Modifier.height(8.dp).width(if (i == pager.currentPage) 20.dp else 8.dp).clip(CircleShape).background(color)
+                        Modifier.height(6.dp).width(animateDpAsState(if (i == pager.currentPage) 20.dp else 6.dp, label = "Etapa").value).clip(CircleShape).background(color)
                             .clickable { scope.launch { pager.animateScrollToPage(i) } },
                     )
                 }
@@ -261,11 +267,34 @@ private fun TopIcon(icon: ImageVector, highlight: Boolean = false) {
 }
 
 @Composable
-private fun WelcomeArt() {
-    Box(
-        Modifier.size(150.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, AccentLight, Pink))),
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(72.dp), tint = Color.White) }
+private fun NoriSays(page: GuidePage, active: Boolean) {
+    val intro = page === pages.first()
+    val arrival = remember { Animatable(0f) }
+    LaunchedEffect(active) {
+        if (active) arrival.animateTo(1f, spring(.66f, 290f))
+    }
+    val character = Modifier.size(if (intro) 174.dp else 80.dp).graphicsLayer {
+        val remaining = 1f - arrival.value
+        translationY = remaining * 18.dp.toPx()
+        rotationZ = -10f * remaining
+        scaleX = 1f - remaining * .16f
+        scaleY = scaleX
+    }
+    if (intro) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).inkPanel(),
+            contentAlignment = Alignment.Center) { Nori(page.pose, character) }
+        Spacer(Modifier.height(10.dp))
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (!intro) Nori(page.pose, character)
+        Column(
+            Modifier.weight(1f).clip(RoundedCornerShape(if (intro) 18.dp else 2.dp, 18.dp, 18.dp, 18.dp))
+                .background(Color(0xFFFFF8EF)).padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Text("NORI", fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 1.sp, color = Color(0xFFAF3026))
+            Text(page.text, fontSize = 15.sp, lineHeight = 20.sp, color = Color(0xFF121824))
+        }
+    }
 }
 
 @Composable
@@ -300,13 +329,16 @@ private fun HomeMock() {
     Phone(tab = 0, top = {
         Column(Modifier.weight(1f)) {
             Text("MangaVerse", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text("Catálogo: Manga Livre ▾", fontSize = 7.sp, color = Muted, modifier = Modifier.spotlight().padding(horizontal = 2.dp))
+            Text("Manga Livre ▾", fontSize = 7.sp, color = Muted, modifier = Modifier.spotlight().padding(horizontal = 2.dp))
         }
         TopIcon(Icons.Default.Search)
         TopIcon(Icons.Default.Settings)
     }) {
-        Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(8.dp)).background(Surface2))
-        listOf("Continue lendo", "Em alta", "Lançamentos").forEachIndexed { s, title ->
+        Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(6.dp)).background(Surface2).inkPanel()) {
+            Text("01  EM ALTA", fontSize = 10.sp, fontWeight = FontWeight.Black, color = AccentLight, modifier = Modifier.padding(8.dp))
+            MiniCover(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).width(36.dp))
+        }
+        listOf("Continue lendo", "Lançamentos").forEachIndexed { s, title ->
             Text(title, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp, bottom = 3.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { repeat(6) { MiniCover(Modifier.weight(1f), hue = s + it) } }
         }
