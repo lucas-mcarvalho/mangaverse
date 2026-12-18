@@ -49,6 +49,19 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -104,10 +117,23 @@ fun HomeScreen() {
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = Surface1) {
+            val position by animateFloatAsState(tab.ordinal.toFloat(), spring(.85f, 480f), label = "Aba ativa")
+            NavigationBar(
+                containerColor = Surface1, tonalElevation = 0.dp,
+                modifier = Modifier.drawWithContent {
+                    drawContent()
+                    val x = size.width * (position + .5f) / Tab.entries.size
+                    drawLine(AccentLight, Offset(x - 14.dp.toPx(), 2.dp.toPx()), Offset(x + 14.dp.toPx(), 2.dp.toPx()), 3.dp.toPx())
+                },
+            ) {
                 Tab.entries.forEach { t ->
+                    val lift by animateFloatAsState(if (t == tab) 1f else 0f, spring(.65f, 500f), label = "Ícone")
                     NavigationBarItem(
-                        selected = tab == t, onClick = { tab = t }, label = { Text(t.label, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = AccentLight, selectedTextColor = AccentLight,
+                            unselectedIconColor = Muted, unselectedTextColor = Muted, indicatorColor = Color.Transparent,
+                        ),
+                        selected = tab == t, onClick = { tab = t }, label = { Text(t.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (t == tab) FontWeight.Bold else FontWeight.Medium) },
                         icon = {
                             BadgedBox(badge = { if (t == Tab.BROWSE && updates > 0) Badge { Text("$updates") } }) {
                                 Icon(
@@ -118,7 +144,11 @@ fun HomeScreen() {
                                         Tab.HISTORY -> Icons.Default.History
                                         Tab.BROWSE -> Icons.Default.Explore
                                     },
-                                    null,
+                                    null, Modifier.graphicsLayer {
+                                        translationY = -lift * 2.dp.toPx()
+                                        scaleX = 1f + lift * .1f
+                                        scaleY = scaleX
+                                    },
                                 )
                             }
                         },
@@ -127,10 +157,19 @@ fun HomeScreen() {
             }
         },
     ) { pad ->
-        Box(Modifier.padding(bottom = pad.calculateBottomPadding())) {
+        AnimatedContent(
+            targetState = tab,
+            modifier = Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize(),
+            transitionSpec = {
+                val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { direction * it / 10 }) togetherWith
+                    (fadeOut(tween(110)) + slideOutHorizontally(tween(160)) { -direction * it / 14 })
+            },
+            label = "Troca de aba",
+        ) { visibleTab ->
             // cada aba guarda o próprio estado (texto da pesquisa, rolagem…) ao trocar de aba
-            tabState.SaveableStateProvider(tab.name) {
-                when (tab) {
+            tabState.SaveableStateProvider(visibleTab.name) {
+                when (visibleTab) {
                     Tab.HOME -> CatalogHomeTab(openSearch = { tab = Tab.SEARCH }, goToExtensions = { nav.extensions() })
                     Tab.SEARCH -> GlobalSearchScreen("", inTab = true, goToExtensions = { nav.extensions() })
                     Tab.LIBRARY -> LibraryTab(queue.size)
@@ -223,18 +262,24 @@ private fun LibraryTab(queueSize: Int) {
                         LibrarySort.entries.forEach { s -> Pill(s.label, sort == s) { sort = s } }
                     }
                     val shown = remember(list, filter, sort) { sortLibrary(list, filter, sort) }
-                    PullToRefreshBox(updating, ::update, Modifier.fillMaxSize()) {
+                    if (shown.isEmpty()) {
+                        EmptyState("Nenhum título encontrado", "Tente outro título ou procure pelo nome do autor.") {
+                            TextButton({ filter = "" }) { Text("Limpar filtro") }
+                        }
+                    } else PullToRefreshBox(updating, ::update, Modifier.fillMaxSize()) {
                         LazyVerticalGrid(
                             GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             items(shown, key = { it.manga.id }) { item ->
-                                TitleCard(
-                                    item.manga.title, item.manga.source, item.manga.thumbnailUrl,
-                                    subtitle = if (item.total == 0) "Sem capítulos" else "${item.read}/${item.total} lidos",
-                                    progress = if (item.total > 0) item.read.toFloat() / item.total else null,
-                                    badge = item.unread.takeIf { it > 0 }?.toString(),
-                                ) { nav.manga(item.manga.id) }
+                                Box(Modifier.animateItem()) {
+                                    TitleCard(
+                                        item.manga.title, item.manga.source, item.manga.thumbnailUrl,
+                                        subtitle = if (item.total == 0) "Sem capítulos" else "${item.read}/${item.total} lidos",
+                                        progress = if (item.total > 0) item.read.toFloat() / item.total else null,
+                                        badge = item.unread.takeIf { it > 0 }?.toString(),
+                                    ) { nav.manga(item.manga.id) }
+                                }
                             }
                         }
                     }
@@ -302,10 +347,10 @@ private fun HistoryItem.state(): String? = when {
 @Composable
 private fun ReadingNow(h: HistoryItem, onResume: () -> Unit, onOpen: () -> Unit, onFavorite: () -> Unit) {
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface2)
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface1)
             .clickable(onClick = onOpen).padding(12.dp),
     ) {
-        Text("LENDO AGORA", color = AccentLight, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text("LENDO AGORA", color = AccentLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Row(Modifier.padding(top = 8.dp)) {
             Box(Modifier.width(96.dp)) { Cover(h.manga.source, h.manga.thumbnailUrl, Modifier.fillMaxWidth()) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {

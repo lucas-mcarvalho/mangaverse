@@ -88,7 +88,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -291,8 +296,8 @@ fun MangaScreen(mangaId: Long) {
             item(key = "chapters-head") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (searching) "${shown.size} de ${list.size} capítulo(s)" else "${list.size} capítulo(s)",
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f),
+                        if (searching) "Capítulos · ${shown.size} de ${list.size}" else "Capítulos · ${list.size}",
+                        fontFamily = DisplayFace, fontWeight = FontWeight.Black, fontSize = 20.sp, modifier = Modifier.weight(1f),
                     )
                     IconButton({ newestFirst = !newestFirst }) { Icon(Icons.Default.SwapVert, if (newestFirst) "Mais novos primeiro" else "Mais antigos primeiro") }
                 }
@@ -356,14 +361,13 @@ private fun Set<Long>.toggle(id: Long) = if (id in this) this - id else this + i
 @Composable
 private fun Header(m: Manga, sourceName: String, lang: String?, onCoverClick: () -> Unit) {
     Box(Modifier.fillMaxWidth()) {
-        if (!m.thumbnailUrl.isNullOrBlank()) {
-            AsyncImage(CoverModel(m.source, m.thumbnailUrl), null, Modifier.matchParentSize().blur(24.dp).alpha(.35f), contentScale = ContentScale.Crop)
-        }
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Canvas))))
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Surface2, Canvas))))
         Row(Modifier.padding(16.dp)) {
             val hasCover = !m.thumbnailUrl.isNullOrBlank()
             // toque na capa: abre em tela cheia
-            Box(Modifier.width(112.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = hasCover, onClick = onCoverClick)) {
+            Box(Modifier.width(112.dp).clip(RoundedCornerShape(5.dp)).then(
+                if (hasCover) Modifier.coverTap(onCoverClick) else Modifier,
+            )) {
                 Cover(m.source, m.thumbnailUrl, Modifier.fillMaxWidth())
                 if (hasCover) Icon(
                     Icons.Default.ZoomIn, "Ver a capa", tint = Color.White,
@@ -372,7 +376,7 @@ private fun Header(m: Manga, sourceName: String, lang: String?, onCoverClick: ()
                 )
             }
             Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(m.title, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Text(m.title, fontFamily = DisplayFace, fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 26.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 val people = listOfNotNull(m.author, m.artist?.takeIf { it != m.author }).filter { it.isNotBlank() }
                 if (people.isNotEmpty()) Text(people.joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 2)
                 STATUS_LABEL[m.status]?.let { Text(it, color = Muted, fontSize = 13.sp) }
@@ -394,10 +398,17 @@ private fun Actions(m: Manga, ordered: List<Chapter>, onFavorite: () -> Unit, on
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(onFavorite, Modifier.weight(1f)) {
-            Icon(if (m.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp), tint = if (m.favorite) Pink else Color.White)
+        OutlinedButton(onFavorite, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) {
+            AnimatedContent(
+                m.favorite,
+                transitionSpec = { (scaleIn(spring(.52f, 480f), initialScale = .45f) + fadeIn()) togetherWith fadeOut() },
+                label = "Favorito",
+            ) { favorite ->
+                Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null,
+                    Modifier.size(18.dp), tint = if (favorite) AccentLight else Color.White)
+            }
             Spacer(Modifier.width(6.dp))
-            Text(if (m.favorite) "Na biblioteca" else "Adicionar", maxLines = 1)
+            Text(if (m.favorite) "Na biblioteca" else "Adicionar", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (resume != null) {
             val started = ordered.any { it.lastRead > 0 || it.read }

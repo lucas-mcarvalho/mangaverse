@@ -124,7 +124,7 @@ fun ExtensionSearchScreen(initial: String) {
                     when {
                         running -> OutlinedButton({ app.hunter.cancelSearch() }) { Text("Cancelar") }
                         huntRunning -> Text("Há uma caçada de fontes em andamento. Espere ela terminar.", color = Amber, fontSize = 13.sp)
-                        else -> Button(::submit, enabled = text.trim().length >= 2, colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                        else -> Button(::submit, enabled = text.trim().length >= 2, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = Accent)) {
                             Icon(Icons.Default.TravelExplore, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Buscar")
@@ -248,8 +248,8 @@ private fun ResultCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    installedNow -> Button(onOpen, colors = ButtonDefaults.buttonColors(containerColor = if (r.pageTestOk) Accent else Surface1)) { Text("Abrir") }
-                    r.pkg != null -> Button(onInstall, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = if (r.pageTestOk) Accent else Surface1)) {
+                    installedNow -> Button(onOpen, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = if (r.pageTestOk) Accent else Surface1)) { Text("Abrir") }
+                    r.pkg != null -> Button(onInstall, enabled = !busy, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = if (r.pageTestOk) Accent else Surface1)) {
                         if (installing) {
                             CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
                             Spacer(Modifier.width(6.dp))

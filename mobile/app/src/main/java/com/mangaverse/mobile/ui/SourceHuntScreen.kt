@@ -127,7 +127,7 @@ fun SourceHuntScreen(mangaId: Long) {
                         busyElsewhere -> Text(if (extSearch?.running == true) "Há uma busca em todas as extensões em andamento. Espere ela terminar." else "Há uma caçada em andamento em outro título. Espere ela terminar.", color = Amber, fontSize = 13.sp)
                         else -> Button(
                             { manga?.let { app.hunter.start(it) } }, enabled = manga != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                            colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = Accent),
                         ) { Text(if (state != null || ranking.isNotEmpty()) "Caçar de novo" else "Começar a caçada") }
                     }
                     state?.let { s -> HuntProgress(s) }
@@ -254,7 +254,7 @@ private fun RankingCard(
                 !available -> Text("Extensão removida", color = Muted, fontSize = 13.sp)
                 else -> Button(
                     onUse, enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (e.pageTestOk) Accent else Surface1),
+                    colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = if (e.pageTestOk) Accent else Surface1),
                 ) {
                     if (migrating) {
                         CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)

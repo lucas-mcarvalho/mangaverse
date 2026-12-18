@@ -1,6 +1,11 @@
 package com.mangaverse.mobile
 
 import android.Manifest
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -64,7 +69,13 @@ class MainActivity : ComponentActivity() {
                 val nav = remember(controller) { Nav(controller) }
                 CompositionLocalProvider(LocalNav provides nav) {
                     val long = { name: String -> navArgument(name) { type = NavType.LongType } }
-                    NavHost(controller, startDestination = "home") {
+                    NavHost(
+                        controller, startDestination = "home",
+                        enterTransition = { fadeIn(tween(200)) + slideInHorizontally(tween(250)) { it / 7 } },
+                        exitTransition = { fadeOut(tween(130)) + slideOutHorizontally(tween(200)) { -it / 16 } },
+                        popEnterTransition = { fadeIn(tween(170)) + slideInHorizontally(tween(220)) { -it / 16 } },
+                        popExitTransition = { fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { it / 7 } },
+                    ) {
                         composable("home") { HomeScreen() }
                         composable("manga/{id}", listOf(long("id"))) { MangaScreen(it.arguments!!.getLong("id")) }
                         composable("hunt/{id}", listOf(long("id"))) { SourceHuntScreen(it.arguments!!.getLong("id")) }

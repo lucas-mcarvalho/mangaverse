@@ -10,6 +10,9 @@ import android.app.Activity
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -413,7 +416,12 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         }
 
         // barra superior
-        AnimatedVisibility(ui, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+        AnimatedVisibility(
+            ui,
+            enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { -it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
             Row(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .9f), Color.Transparent)))
                     .statusBarsPadding().padding(start = 4.dp, end = 4.dp, bottom = 20.dp),
@@ -452,7 +460,12 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         }
 
         // barra inferior
-        AnimatedVisibility(ui, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+        AnimatedVisibility(
+            ui,
+            enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             var drag by remember { mutableFloatStateOf(-1f) }
             Column(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f))))
