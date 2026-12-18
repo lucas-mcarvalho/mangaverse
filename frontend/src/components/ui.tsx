@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle, ImageOff, Inbox, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ImageOff, Loader2, RefreshCw } from 'lucide-react'
+import { Nori } from './Nori'
 import { cx, imageUrl } from '../lib/format'
 
 export function Spinner({ className }: { className?: string }) {
@@ -30,7 +31,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function EmptyState({ title, description, action, icon }: { title: string; description?: string; action?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink-600 p-10 text-center animate-fade-in">
-      <div className="rounded-full bg-ink-700 p-3 text-zinc-400">{icon ?? <Inbox className="h-6 w-6" />}</div>
+      {icon ?? <Nori pose="search" className="w-24" />}
       <h3 className="font-semibold text-zinc-100">{title}</h3>
       {description && <p className="max-w-md text-sm text-zinc-400">{description}</p>}
       {action}
@@ -90,7 +91,7 @@ export function Badge({ children, tone = 'zinc', className }: { children: ReactN
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 flex items-end justify-between gap-3">
-      <h2 className="text-lg font-semibold text-zinc-100">{children}</h2>
+      <h2 className="shelf-name text-xl font-bold text-zinc-100">{children}</h2>
       {action}
     </div>
   )

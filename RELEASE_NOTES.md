@@ -1,5 +1,27 @@
 # Notas de versão
 
+## 2026-12-18 — Visual novo, Nori e HQs Marvel e DC (web 0.8.0)
+
+### Novidades
+
+- **Nori na web.** O mascote do app Android agora aparece no login e apresenta o guia de primeiros passos. Para
+  chamá-lo de novo, clique no rosto dele ao lado da busca, no topo.
+- **Início renovado** (antes "Dashboard"): destaque de "Continuar lendo" com capa grande, botões Continuar e Ver obra,
+  e uma faixa de números da biblioteca em que cada número leva à lista filtrada.
+- **HQs Marvel e DC:** página nova no menu lateral com HQs das duas editoras, usando a pesquisa nas fontes instaladas.
+- **Visual igual ao do app 2.8.0:** fonte de destaque nos títulos, fundo escuro azulado, cor **Coral** (nova padrão
+  para quem nunca escolheu uma cor) e o ícone do livro aberto do app.
+- **Menu lateral:** fecha com Esc e ao escolher um item; respeita a opção do sistema de reduzir animações.
+
+### Atualizar
+
+```bash
+git pull
+docker compose up -d --build frontend
+```
+
+Só o frontend muda.
+
 ## 2026-12-18 — Catálogo e navegação renovados, com o Nori no guia (Android 2.8.0)
 
 ### Novidades

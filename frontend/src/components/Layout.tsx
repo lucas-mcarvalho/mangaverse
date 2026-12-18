@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Compass, Download, Home, Library, LogOut, Menu, Puzzle, ScanSearch, Search, Settings, X } from 'lucide-react'
+import { Bell, Compass, Download, Home, Library, LogOut, Menu, Puzzle, ScanSearch, Search, Settings, Swords, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { api } from '../api/client'
@@ -8,11 +8,13 @@ import { useAuth } from '../hooks/useAuth'
 import { lastChapterNotified, loadNotifyPrefs, setLastChapterNotified, showNotification } from '../lib/browserNotifications'
 import { cx, imageUrl, timeAgo } from '../lib/format'
 import { AppUpdateBanner } from './AppUpdateBanner'
+import { GuideButton, Wordmark } from './Nori'
 import { Cover } from './ui'
 
 const nav = [
-  { to: '/', label: 'Dashboard', icon: Home, end: true },
+  { to: '/', label: 'Início', icon: Home, end: true },
   { to: '/explorar', label: 'Explorar', icon: Compass },
+  { to: '/hqs', label: 'HQs Marvel e DC', icon: Swords },
   { to: '/pesquisa', label: 'Pesquisa global', icon: Search },
   { to: '/buscar-em-extensoes', label: 'Buscar em extensões', icon: ScanSearch },
   { to: '/biblioteca', label: 'Minha Biblioteca', icon: Library },
@@ -25,6 +27,12 @@ export function Layout() {
   const [open, setOpen] = useState(false)
   const location = useLocation()
   useEffect(() => setOpen(false), [location.pathname])
+  useEffect(() => {
+    if (!open) return
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [open])
   const { data: summary } = useQuery({
     queryKey: ['downloads', 'summary'],
     queryFn: async () => (await api.get<DownloadSummary>('/downloads/summary')).data,
@@ -34,13 +42,15 @@ export function Layout() {
 
   return (
     <div className="flex min-h-full">
-      <aside className={cx('fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-ink-700 bg-ink-950/95 backdrop-blur transition-transform lg:translate-x-0', open ? 'translate-x-0' : '-translate-x-full')}>
+      <aside className={cx('fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-ink-700 bg-ink-950 transition-transform lg:translate-x-0', open ? 'translate-x-0' : 'invisible -translate-x-full lg:visible')}>
         <div className="flex h-16 items-center gap-2.5 px-5">
-          <img src="/favicon.svg" alt="" className="h-8 w-8" />
-          <span className="bg-gradient-to-r from-accent-400 to-pink-accent bg-clip-text text-lg font-bold tracking-tight text-transparent">MangaVerse</span>
-          <button className="btn-ghost ml-auto p-1.5 lg:hidden" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button>
+          <Link to="/" className="flex items-center gap-2 text-[1.45rem]" onClick={() => setOpen(false)}>
+            <img src="/favicon.svg" alt="" className="h-9 w-9" />
+            <Wordmark />
+          </Link>
+          <button className="btn-ghost ml-auto p-1.5 lg:hidden" aria-label="Fechar menu" onClick={() => setOpen(false)}><X className="h-5 w-5" /></button>
         </div>
-        <nav className="flex-1 space-y-1 px-3 py-2">
+        <nav aria-label="Principal" className="side-nav flex-1 space-y-1 overflow-y-auto px-3 py-2" onClick={() => setOpen(false)}>
           {nav.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(
               'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
@@ -61,9 +71,9 @@ export function Layout() {
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-ink-700/60 bg-ink-900/80 px-4 backdrop-blur-md sm:px-6">
           <button className="btn-ghost p-2 lg:hidden" onClick={() => setOpen(true)} aria-label="Menu"><Menu className="h-5 w-5" /></button>
           <QuickSearch />
-          <Notifications />
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3"><GuideButton /><Notifications /></div>
         </header>
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main key={location.pathname} className="route-page mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
         </main>
       </div>
@@ -79,9 +89,9 @@ function QuickSearch() {
     if (q.trim()) navigate(`/pesquisa?q=${encodeURIComponent(q.trim())}`)
   }
   return (
-    <form onSubmit={submit} className="relative max-w-xl flex-1">
+    <form onSubmit={submit} className="relative min-w-0 max-w-xl flex-1">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pesquisar mangás, manhwas e HQs em todas as fontes…" className="input rounded-full pl-9" />
+      <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Pesquisar em todas as fontes" placeholder="Pesquisar mangás e HQs…" className="input pl-9" />
     </form>
   )
 }

@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen, BookMarked, CheckCircle2, Download, Heart, Library, Radar, Sparkles } from 'lucide-react'
+import { ArrowRight, BookOpen, BookMarked, CheckCircle2, Download, Heart, Library, Radar, Sparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { Dashboard } from '../api/types'
+import { Nori } from '../components/Nori'
+import { Spotlight } from '../components/Spotlight'
 import { CardGridSkeleton, HorizontalRow, TitleCard } from '../components/TitleCard'
 import { RemoveFromLibraryButton } from '../components/RemoveFromLibraryButton'
-import { Cover, EmptyState, ErrorState, ProgressBar, SectionTitle } from '../components/ui'
+import { Cover, ErrorState, ProgressBar, SectionTitle } from '../components/ui'
 import { downloadStatusLabel, timeAgo } from '../lib/format'
 
 export default function DashboardPage() {
@@ -22,50 +24,50 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-10">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Bem-vindo de volta</h1>
-        <p className="text-sm text-zinc-400">Acompanhe suas leituras, novidades e downloads.</p>
+      <div className="space-y-5">
+        <h1 className="sr-only">Início</h1>
+        {data.continueReading.length > 0 ? (
+          <Spotlight label="Continuar lendo" slides={data.continueReading.slice(0, 6).map(c => ({
+            title: c.title, coverUrl: c.coverUrl, to: `/ler/${c.chapterId}`, label: 'Continuar lendo',
+            details: <div className="max-w-sm space-y-2">
+              <p className="text-sm text-zinc-300">{c.chapterLabel} {c.totalPages > 0 && `· pág. ${c.page + 1}/${c.totalPages}`}</p>
+              {(c.completed || c.totalPages > 0) && <ProgressBar value={c.completed ? 100 : (c.page + 1) / c.totalPages * 100} tone={c.completed ? 'green' : 'accent'} />}
+            </div>,
+            actions: <>
+              <Link to={`/ler/${c.chapterId}`} className="btn-primary"><BookOpen size={17} /> Continuar</Link>
+              <Link to={`/conteudo/${c.contentId}`} className="btn-secondary">Ver obra</Link>
+              <RemoveFromLibraryButton entryId={c.entryId} contentId={c.contentId} title={c.title} />
+            </>,
+          }))} />
+        ) : (
+          <section className="welcome ink-panel">
+            <div>
+              <p className="kicker">MangaVerse</p>
+              <h2>{empty ? 'Sua primeira leitura' : 'O que vamos ler hoje?'}</h2>
+              <p className="max-w-md text-sm leading-relaxed text-zinc-300">{empty
+                ? 'Procure um título nas suas fontes ou importe os volumes que você já tem.'
+                : 'Escolha uma obra da biblioteca ou descubra os destaques do catálogo.'}</p>
+            </div>
+            <Nori pose={empty ? 'search' : 'read'} />
+            <div className="spotlight-actions">
+              <Link to={empty ? '/pesquisa' : '/biblioteca'} className="btn-primary">{empty ? 'Pesquisar' : 'Minha biblioteca'} <ArrowRight size={16} /></Link>
+              <Link to={empty ? '/biblioteca?importar=1' : '/explorar'} className="btn-secondary">{empty ? 'Importar arquivos' : 'Explorar'}</Link>
+            </div>
+          </section>
+        )}
+        {!empty && <div className="stats">
+          <Stat icon={<Library />} label="Títulos" value={s.titles} to="/biblioteca" />
+          <Stat icon={<BookOpen />} label="Mangás" value={s.mangas} to="/biblioteca?tipo=mangas" />
+          <Stat icon={<BookMarked />} label="HQs" value={s.comics} to="/biblioteca?tipo=COMIC" />
+          <Stat icon={<Sparkles />} label="Lendo" value={s.reading} to="/biblioteca?status=READING" />
+          <Stat icon={<CheckCircle2 />} label="Concluídos" value={s.completed} to="/biblioteca?status=COMPLETED" />
+          <Stat icon={<Heart />} label="Favoritos" value={s.favorites} to="/biblioteca?favoritos=1" />
+          <Stat icon={<Radar />} label="Monitorados" value={s.monitored} to="/biblioteca?monitorados=1" />
+          <Stat icon={<Download />} label="Cap. baixados" value={s.chaptersDownloaded} to="/downloads" />
+        </div>}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        <Stat icon={<Library />} label="Títulos" value={s.titles} />
-        <Stat icon={<BookOpen />} label="Mangás" value={s.mangas} />
-        <Stat icon={<BookMarked />} label="HQs" value={s.comics} />
-        <Stat icon={<Sparkles />} label="Lendo" value={s.reading} />
-        <Stat icon={<CheckCircle2 />} label="Concluídos" value={s.completed} />
-        <Stat icon={<Heart />} label="Favoritos" value={s.favorites} />
-        <Stat icon={<Radar />} label="Monitorados" value={s.monitored} />
-        <Stat icon={<Download />} label="Cap. baixados" value={s.chaptersDownloaded} />
-      </div>
-
-      {empty && (
-        <EmptyState
-          title="Sua biblioteca está vazia"
-          description="Pesquise um título em todas as fontes, explore os populares ou importe arquivos CBZ/CBR/PDF que você já possui."
-          action={<div className="flex flex-wrap justify-center gap-2"><Link to="/pesquisa" className="btn-primary">Pesquisar</Link><Link to="/biblioteca?importar=1" className="btn-secondary">Importar arquivos</Link></div>}
-        />
-      )}
-
-      {data.continueReading.length > 0 && (
-        <section>
-          <SectionTitle>Continuar lendo</SectionTitle>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {data.continueReading.slice(0, 6).map((c) => (
-              <div key={c.contentId} className="card p-3">
-              <Link to={`/ler/${c.chapterId}`} className="group flex gap-4 transition-colors hover:border-accent-500/40">
-                <Cover src={c.coverUrl} alt={c.title} className="h-24 w-16 shrink-0 rounded-lg" />
-                <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
-                  <h3 className="truncate font-medium text-zinc-100 group-hover:text-white">{c.title}</h3>
-                  <p className="text-sm text-zinc-400">{c.chapterLabel} {c.totalPages > 0 && `· pág. ${c.page + 1}/${c.totalPages}`}</p>
-                  <ProgressBar value={c.completed ? 100 : c.totalPages ? ((c.page + 1) / c.totalPages) * 100 : 0} tone={c.completed ? 'green' : 'accent'} />
-                </div>
-              </Link>
-              <div className="mt-2 flex justify-end"><RemoveFromLibraryButton entryId={c.entryId} contentId={c.contentId} title={c.title} /></div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <Row title="Recentemente adicionados" items={data.recentlyAdded} />
 
       {data.latestChapters.length > 0 && (
         <section>
@@ -99,22 +101,18 @@ export default function DashboardPage() {
         </section>
       )}
 
-      <Row title="Recentemente adicionados" items={data.recentlyAdded} />
       <Row title="Mangás favoritos" items={data.favoriteMangas} />
       <Row title="HQs favoritas" items={data.favoriteComics} />
     </div>
   )
 }
 
-function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: number }) {
+function Stat({ icon, label, value, to }: { icon: ReactNode; label: string; value: number; to: string }) {
   return (
-    <div className="card flex items-center gap-3 p-3.5">
-      <div className="rounded-lg bg-accent-600/15 p-2 text-accent-400 [&>svg]:h-4 [&>svg]:w-4">{icon}</div>
-      <div>
-        <div className="text-lg font-bold leading-none text-white">{value}</div>
-        <div className="mt-1 text-[11px] text-zinc-400">{label}</div>
-      </div>
-    </div>
+    <Link to={to}>
+      <span className="flex items-center gap-2 font-bold tabular-nums text-white">{icon}{value}</span>
+      <span className="text-xs text-zinc-400">{label}</span>
+    </Link>
   )
 }
 

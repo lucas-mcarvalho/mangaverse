@@ -9,8 +9,8 @@ export function TitleCard({ to, title, coverUrl, type, subtitle, progress, badge
   progress?: number; badges?: ReactNode; overlay?: ReactNode
 }) {
   return (
-    <Link to={to} className="group block animate-fade-in">
-      <div className="relative overflow-hidden rounded-xl ring-1 ring-ink-700 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-2xl group-hover:shadow-accent-900/30 group-hover:ring-accent-500/50">
+    <Link to={to} className="title-card group block animate-fade-in">
+      <div className="relative overflow-hidden rounded-md ring-1 ring-ink-700 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-2xl group-hover:shadow-accent-900/30 group-hover:ring-accent-500/50">
         <Cover src={coverUrl} alt={title} className="aspect-[2/3] w-full" />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/0 to-black/0 opacity-80" />
         <div className="absolute left-2 top-2 flex flex-wrap gap-1">
@@ -46,5 +46,5 @@ export function CardGridSkeleton({ count = 12 }: { count?: number }) {
 }
 
 export function HorizontalRow({ children }: { children: ReactNode }) {
-  return <div className="-mx-1 flex snap-x gap-4 overflow-x-auto px-1 pb-2 [&>*]:w-36 [&>*]:shrink-0 [&>*]:snap-start sm:[&>*]:w-40">{children}</div>
+  return <div className="-mx-1 flex snap-x pt-2 gap-4 overflow-x-auto px-1 pb-2 [&>*]:w-36 [&>*]:shrink-0 [&>*]:snap-start sm:[&>*]:w-40">{children}</div>
 }

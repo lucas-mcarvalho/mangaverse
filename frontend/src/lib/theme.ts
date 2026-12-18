@@ -7,6 +7,7 @@ export interface AccentColor { id: string; label: string; c400: string; c500: st
 export interface BackgroundTone { id: string; label: string; ink: Record<'950' | '900' | '850' | '800' | '700' | '600' | '500', string> }
 
 export const ACCENTS: AccentColor[] = [
+  { id: 'coral', label: 'Coral', c400: '#ff806b', c500: '#f56350', c600: '#c33b30' },
   { id: 'purple', label: 'Roxo', c400: '#a78bfa', c500: '#8b5cf6', c600: '#7c3aed' },
   { id: 'blue', label: 'Azul', c400: '#60a5fa', c500: '#3b82f6', c600: '#2563eb' },
   { id: 'cyan', label: 'Ciano', c400: '#22d3ee', c500: '#06b6d4', c600: '#0891b2' },
@@ -18,7 +19,7 @@ export const ACCENTS: AccentColor[] = [
 ]
 
 export const BACKGROUNDS: BackgroundTone[] = [
-  { id: 'dark', label: 'Escuro', ink: { 950: '#07070b', 900: '#0b0b10', 850: '#101018', 800: '#15151f', 700: '#1e1e2b', 600: '#2a2a3b', 500: '#3b3b52' } },
+  { id: 'dark', label: 'Escuro', ink: { 950: '#090d15', 900: '#0c1019', 850: '#121824', 800: '#171f2d', 700: '#222e40', 600: '#344154', 500: '#4a5b72' } },
   { id: 'amoled', label: 'Preto (AMOLED)', ink: { 950: '#000000', 900: '#000000', 850: '#0a0a0a', 800: '#111111', 700: '#1a1a1a', 600: '#262626', 500: '#3a3a3a' } },
   { id: 'navy', label: 'Azul-noite', ink: { 950: '#070b16', 900: '#0b1120', 850: '#0f172a', 800: '#131c31', 700: '#1e293b', 600: '#334155', 500: '#475569' } },
 ]
@@ -30,9 +31,9 @@ const KEY = 'mangaverse:theme'
 export function loadTheme(): Theme {
   try {
     const t = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Theme>
-    return { accent: t.accent ?? 'purple', background: t.background ?? 'dark' }
+    return { accent: t.accent ?? 'coral', background: t.background ?? 'dark' }
   } catch {
-    return { accent: 'purple', background: 'dark' }
+    return { accent: 'coral', background: 'dark' }
   }
 }
 
