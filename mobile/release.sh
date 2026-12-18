@@ -9,6 +9,9 @@
 # atualização por cima se a assinatura for a mesma da versão instalada.
 set -euo pipefail
 cd "$(dirname "$0")"
+# Assina com ~/.android/debug.keystore. Versões novas das ferramentas do Android passaram a criar outra chave em
+# ~/.config/.android, e um APK assinado com ela não atualiza o app já instalado.
+export ANDROID_USER_HOME="${ANDROID_USER_HOME:-$HOME/.android}"
 
 version=$(sed -n 's/^ *versionName *= *"\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
 code=$(sed -n 's/^ *versionCode *= *\([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)

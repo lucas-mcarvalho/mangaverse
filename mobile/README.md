@@ -112,9 +112,9 @@ removidas na próxima abertura. Extensões que você já tinha nunca são removi
 
 ## Guia do app
 
-Na primeira abertura aparece um guia de 8 telas, com desenhos do app que destacam onde tocar: instalar as fontes,
-Início, Pesquisar, página do título, leitor, Biblioteca/Histórico e a escolha da cor do tema. Para ver de novo: ícone
-**?** no topo do Início, ou **⚙ Ajustes → Guia do app**.
+Na primeira abertura o **Nori**, mascote do app, apresenta um guia de 8 telas, com desenhos do app que destacam onde
+tocar: instalar as fontes, Início, Pesquisar, página do título, leitor, Biblioteca/Histórico e a escolha da cor do
+tema. Para ver de novo: toque no Nori no topo do Início, ou em **⚙ Ajustes → Guia do app**.
 
 <p>
   <img src="docs/screenshots/guia-extensoes.jpg" width="220" alt="Guia: instalar as fontes">
@@ -126,7 +126,7 @@ Início, Pesquisar, página do título, leitor, Biblioteca/Histórico e a escolh
 
 Em **⚙ Ajustes → Aparência**:
 
-- **Cor do tema:** roxo (padrão), azul, ciano, verde, âmbar, laranja, vermelho ou rosa. Muda botões, abas, barras de
+- **Cor do tema:** coral (padrão desde a 2.8.0), roxo, azul, ciano, verde, âmbar, laranja, vermelho ou rosa. Muda botões, abas, barras de
   progresso e destaques do app inteiro na hora.
 - **Fundo:** escuro (padrão), preto (AMOLED) ou azul-noite.
 

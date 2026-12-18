@@ -1,5 +1,24 @@
 # Notas de versão
 
+## 2026-12-18 — Catálogo e navegação renovados, com o Nori no guia (Android 2.8.0)
+
+### Novidades
+
+- **Nori, o guia do app.** O guia da primeira abertura agora é apresentado pelo Nori, em balões de fala, com a etapa
+  atual no topo ("3 de 8"). Para chamá-lo de novo, toque nele no topo do Início (no lugar do antigo ícone **?**) ou
+  abra **Ajustes → Guia do app**.
+- **Início renovado.** O destaque **Em alta** ganhou capa grande e título em destaque; deslize para ver o próximo e
+  toque em "Ver tudo em alta" para a lista completa. O nome da fonte principal aparece direto no topo.
+- **Navegação com animação.** As abas e as telas trocam com um deslize curto, e a aba ativa ganha um traço e um ícone
+  em destaque.
+- **Biblioteca:** quando o filtro não encontra nada, aparece um aviso com o botão "Limpar filtro".
+- **Visual:** títulos em fonte de destaque, fundo escuro azulado, cor **Coral** (nova padrão para quem nunca escolheu
+  uma cor; quem já escolheu continua com a sua) e ícone do app atualizado.
+
+### Atualizar
+
+No Android, a 2.8.0 atualiza por cima da 2.7.1 (mesma assinatura). O servidor web não muda.
+
 ## 2026-12-14 — Filtro +18 por título (web 0.7.1, Android 2.7.1)
 
 ### Correções
