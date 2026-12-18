@@ -623,8 +623,8 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       )}
 
       {/* barra superior */}
-      <div className={cx('absolute inset-x-0 top-0 z-20 flex items-center gap-1 bg-gradient-to-b from-black/90 to-transparent px-1 pb-5 pt-1 transition-opacity duration-300 sm:gap-2 sm:px-2',
-        showUi ? 'opacity-100' : 'pointer-events-none opacity-0')} {...barHover}>
+      <div className={cx('absolute inset-x-0 top-0 z-20 flex items-center gap-1 bg-gradient-to-b from-black/90 to-transparent px-1 pb-5 pt-1 transition-[opacity,translate] duration-200 sm:gap-2 sm:px-2',
+        showUi ? 'opacity-100' : 'pointer-events-none opacity-0 -translate-y-4')} {...barHover}>
         <Link to={`/conteudo/${chapter.contentId}`} className="rounded-full p-2.5 text-white hover:bg-white/10" title="Voltar (Esc)"><ArrowLeft className="h-5 w-5" /></Link>
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold text-white">{chapter.contentTitle}</p>
@@ -692,8 +692,8 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       )}
 
       {/* barra inferior */}
-      <div className={cx('absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 transition-opacity duration-300',
-        showUi ? 'opacity-100' : 'pointer-events-none opacity-0')} {...barHover}>
+      <div className={cx('absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 transition-[opacity,translate] duration-200',
+        showUi ? 'opacity-100' : 'pointer-events-none opacity-0 translate-y-4')} {...barHover}>
         <p className="text-center text-xs tabular-nums text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]">
           {sliderDrag != null ? `Página ${sliderDrag + 1} de ${total}` : ended ? 'Fim do capítulo' : `Página ${page + 1} de ${total}`}
         </p>

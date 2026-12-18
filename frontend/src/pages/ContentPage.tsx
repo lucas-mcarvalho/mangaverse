@@ -176,7 +176,7 @@ export default function ContentPage() {
             {readingTarget && <Link to={`/ler/${readingTarget.chapterId}`} className="btn-primary"><Play className="h-4 w-4 fill-current" /> {data.readChapters > 0 || readingTarget.page > 0 ? 'Continuar' : 'Começar'}: {readingTarget.label}</Link>}
             {!lib && <button className="btn-primary" onClick={() => addToLibrary.mutate()}><Plus className="h-4 w-4" /> Adicionar à biblioteca</button>}
             {lib && (
-              <button className={cx('btn-secondary', lib.favorite && 'text-pink-accent')} onClick={() => updateEntry.mutate({ favorite: !lib.favorite })}>
+              <button aria-pressed={lib.favorite} className={cx('btn-secondary favorite-btn', lib.favorite && 'text-pink-accent')} onClick={() => updateEntry.mutate({ favorite: !lib.favorite })}>
                 <Heart className={cx('h-4 w-4', lib.favorite && 'fill-current')} /> {lib.favorite ? 'Favorito' : 'Favoritar'}
               </button>
             )}

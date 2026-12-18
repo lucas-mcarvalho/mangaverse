@@ -18,7 +18,7 @@ const TYPES: ContentType[] = ['MANGA', 'MANHWA', 'MANHUA', 'COMIC']
 export default function LibraryPage() {
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
-  const type = params.get('tipo') as ContentType | null
+  const type = params.get('tipo')
   const status = params.get('status') as LibraryStatus | null
   const favorite = params.get('favoritos') === '1'
   const monitored = params.get('monitorados') === '1'
@@ -44,7 +44,7 @@ export default function LibraryPage() {
   })
 
   const items = useMemo(() => (data ?? []).filter((i) =>
-    (!type || i.type === type) && (!status || i.status === status) && (!favorite || i.favorite) &&
+    (!type || (type === 'mangas' ? i.type !== 'COMIC' : i.type === type)) && (!status || i.status === status) && (!favorite || i.favorite) &&
     (!monitored || i.monitored) && (!categoryId || i.categoryId === categoryId) &&
     (!q || i.title.toLowerCase().includes(q.toLowerCase()))), [data, type, status, favorite, monitored, categoryId, q])
 
@@ -68,6 +68,7 @@ export default function LibraryPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={cx('chip', !type && 'chip-active')} onClick={() => set('tipo', null)}>Todos</button>
+          {type === 'mangas' && <button className="chip chip-active" onClick={() => set('tipo', null)}>Mangás, manhwas e manhuas ×</button>}
           {TYPES.map((t) => <button key={t} className={cx('chip', type === t && 'chip-active')} onClick={() => set('tipo', type === t ? null : t)}>{typeLabel[t]}</button>)}
           <span className="mx-1 w-px bg-ink-600" />
           {STATUSES.map((s) => <button key={s} className={cx('chip', status === s && 'chip-active')} onClick={() => set('status', status === s ? null : s)}>{statusLabel[s]}</button>)}
@@ -80,7 +81,8 @@ export default function LibraryPage() {
 
       {isLoading ? <CardGridSkeleton /> : error ? <ErrorState message={errorMessage(error)} onRetry={refetch} /> : items.length === 0 ? (
         <EmptyState title={data?.length ? 'Nenhum título com esses filtros' : 'Sua biblioteca está vazia'}
-          description={data?.length ? 'Ajuste os filtros acima.' : 'Adicione títulos pela pesquisa global ou importe seus arquivos locais.'} />
+          description={data?.length ? 'Ajuste os filtros acima.' : 'Adicione títulos pela pesquisa global ou importe seus arquivos locais.'}
+          action={!!data?.length && <button className="btn-secondary" onClick={() => { setQ(''); setParams({}) }}>Limpar filtros</button>} />
       ) : (
         <CardGrid>
           {items.map((i) => (

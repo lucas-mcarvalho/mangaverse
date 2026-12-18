@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Clock, Flame, LayoutGrid, Tags } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ArrowUpRight, Clock, Flame, LayoutGrid, Tags } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { CatalogKind, CatalogListing, CatalogSource } from '../api/types'
+import { Spotlight } from '../components/Spotlight'
 import { HorizontalRow, TitleCard } from '../components/TitleCard'
 import { Cover, EmptyState, ErrorState, PageLoader, SectionTitle } from '../components/ui'
 import { listLink, titleLink, useCatalogSources, useGenres } from '../lib/catalog'
-import { cx, imageUrl, languageLabel } from '../lib/format'
+import { cx, languageLabel } from '../lib/format'
 
 const SOURCE_KEY = 'mangaverse.catalog.source'
 
@@ -80,54 +81,18 @@ export default function ExplorePage() {
 function Featured({ source }: { source: CatalogSource }) {
   const { data, isLoading, error, refetch } = useListing(source.code, 'POPULAR')
   const items = (data?.items ?? []).slice(0, 5)
-  const [index, setIndex] = useState(0)
-  useEffect(() => {
-    if (items.length < 2) return
-    const t = setInterval(() => setIndex((i) => (i + 1) % items.length), 8000)
-    return () => clearInterval(t)
-  }, [items.length])
-
   if (isLoading) return <div className="skeleton h-72 rounded-2xl" />
   if (error) return <ErrorState message={errorMessage(error)} onRetry={refetch} />
   if (!items.length) return null
-  const t = items[Math.min(index, items.length - 1)]
-  const bg = imageUrl(t.coverUrl)
-  const go = (d: number) => setIndex((i) => (i + d + items.length) % items.length)
-
-  return (
-    <section className="relative overflow-hidden rounded-2xl border border-ink-700 bg-ink-800">
-      {bg && <img src={bg} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />}
-      <div className="absolute inset-0 bg-gradient-to-r from-ink-950 via-ink-950/85 to-ink-950/30" />
-      <div className="relative flex gap-6 p-5 sm:p-8">
-        <Link to={titleLink(t)} className="shrink-0">
-          <Cover src={t.coverUrl} alt={t.title} className="aspect-[2/3] w-32 rounded-xl shadow-2xl ring-1 ring-white/10 sm:w-44" />
-        </Link>
-        <div className="flex min-w-0 flex-1 flex-col justify-center gap-3">
-          <span className="text-xs font-bold uppercase tracking-widest text-accent-400">#{index + 1} em alta · {source.name}</span>
-          <Link to={titleLink(t)} className="line-clamp-2 text-2xl font-bold text-white hover:underline sm:text-3xl">{t.title}</Link>
-          {t.description && <p className="line-clamp-3 max-w-2xl text-sm text-zinc-300">{t.description}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <Link to={titleLink(t)} className="btn-primary">Ver detalhes</Link>
-            <Link to={listLink(source.code, 'POPULAR')} className="btn-secondary">Todos os populares</Link>
-          </div>
-        </div>
-      </div>
-      {items.length > 1 && (
-        <div className="relative flex items-center justify-between px-5 pb-4 sm:px-8">
-          <div className="flex gap-1.5">
-            {items.map((_, i) => (
-              <button key={i} onClick={() => setIndex(i)} aria-label={`Destaque ${i + 1}`}
-                className={cx('h-1.5 rounded-full transition-all', i === index ? 'w-6 bg-accent-400' : 'w-1.5 bg-white/30')} />
-            ))}
-          </div>
-          <div className="flex gap-1">
-            <button className="btn-ghost p-1.5" onClick={() => go(-1)} aria-label="Anterior"><ChevronLeft className="h-5 w-5" /></button>
-            <button className="btn-ghost p-1.5" onClick={() => go(1)} aria-label="Próximo"><ChevronRight className="h-5 w-5" /></button>
-          </div>
-        </div>
-      )}
-    </section>
-  )
+  return <Spotlight auto label="Em alta" slides={items.map((t, i) => ({
+    title: t.title, coverUrl: t.coverUrl, to: titleLink(t),
+    label: `0${i + 1}  /  Em alta · ${source.name}`,
+    details: t.description && <p className="hidden text-sm leading-relaxed text-zinc-300 sm:line-clamp-3">{t.description}</p>,
+    actions: <>
+      <Link to={titleLink(t)} className="btn-primary">Ver detalhes <ArrowUpRight size={17} /></Link>
+      <Link to={listLink(source.code, 'POPULAR')} className="btn-secondary">Todos os populares</Link>
+    </>,
+  }))} />
 }
 
 function Row({ title, subtitle, icon, source, kind, skip = 0 }: {

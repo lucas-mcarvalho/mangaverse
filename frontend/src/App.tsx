@@ -8,6 +8,7 @@ import LoginPage from './pages/LoginPage'
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const ExplorePage = lazy(() => import('./pages/ExplorePage'))
 const CatalogListPage = lazy(() => import('./pages/CatalogListPage'))
+const HqsPage = lazy(() => import('./pages/HqsPage'))
 const SearchPage = lazy(() => import('./pages/SearchPage'))
 const ExtensionSearchPage = lazy(() => import('./pages/ExtensionSearchPage'))
 const LibraryPage = lazy(() => import('./pages/LibraryPage'))
@@ -38,6 +39,7 @@ export default function App() {
           <Route index element={<DashboardPage />} />
           <Route path="explorar" element={<ExplorePage />} />
           <Route path="explorar/lista" element={<CatalogListPage />} />
+          <Route path="hqs" element={<HqsPage />} />
           <Route path="pesquisa" element={<SearchPage />} />
           <Route path="buscar-em-extensoes" element={<ExtensionSearchPage />} />
           <Route path="biblioteca" element={<LibraryPage />} />
