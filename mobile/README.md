@@ -112,9 +112,10 @@ removidas na próxima abertura. Extensões que você já tinha nunca são removi
 
 ## Guia do app
 
-Na primeira abertura o **Nori**, mascote do app, apresenta um guia de 8 telas, com desenhos do app que destacam onde
+Na primeira vez que o app é aberto no aparelho, o **Nori**, mascote do app, apresenta um guia de 8 telas, com desenhos do app que destacam onde
 tocar: instalar as fontes, Início, Pesquisar, página do título, leitor, Biblioteca/Histórico e a escolha da cor do
-tema. Para ver de novo: toque no Nori no topo do Início, ou em **⚙ Ajustes → Guia do app**.
+tema. Ele aparece sozinho uma vez só (mesmo que a pessoa saia no meio) e não aparece para quem atualizou de uma
+versão anterior. Para ver de novo: toque no Nori no topo do Início, ou em **⚙ Ajustes → Guia do app**.
 
 <p>
   <img src="docs/screenshots/guia-extensoes.jpg" width="220" alt="Guia: instalar as fontes">
@@ -141,7 +142,8 @@ A escolha fica salva no aparelho. A cor também pode ser escolhida na última te
   títulos novos. No automático, o modo vem dos gêneros, e tiras longas (manhwa) passam sozinhas para a rolagem contínua.
 - Tiras muito altas são desenhadas em fatias (passavam do limite de imagem da GPU e apareciam cortadas ou distorcidas).
 - MangaDex: capítulos oficiais (ex.: One Piece em português, do MANGA Plus) não têm páginas na MangaDex e davam erro
-  403. Eles aparecem marcados como "Só no MANGA Plus", com atalho para procurar o título em outras fontes.
+  403. Eles aparecem marcados como "Só no MANGA Plus", com atalho para procurar o título em outras fontes; o app não
+  manda para o site oficial, a leitura é sempre no próprio MangaVerse.
 - **Zoom** com pinça ou toque duplo; com zoom, um dedo arrasta a página.
 - **Lista de capítulos** no próprio leitor (ícone de lista na barra de baixo) para pular para qualquer capítulo.
 - **Toques** nas bordas viram a página; o centro mostra/esconde os controles. **Teclas de volume** viram a página.

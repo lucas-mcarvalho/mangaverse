@@ -2,7 +2,7 @@ package com.mangaverse.mobile.ui
 
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Block
 import com.mangaverse.mobile.data.ExternalChapters
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -141,7 +141,6 @@ fun MangaScreen(mangaId: Long) {
     var externalDialog by remember { mutableStateOf<Chapter?>(null) }
     var coverOpen by remember { mutableStateOf(false) }
     var chapterQuery by rememberSaveable { mutableStateOf("") }
-    val ctx = LocalContext.current
     LaunchedEffect(chapters, source) {
         val chs = chapters
         if (chs.isNullOrEmpty() || !ExternalChapters.isMangaDex(source)) return@LaunchedEffect
@@ -331,28 +330,24 @@ fun MangaScreen(mangaId: Long) {
         ExternalDialog(
             c, url, m.title,
             onSearch = { externalDialog = null; nav.search(m.title) },
-            onOpen = {
-                externalDialog = null
-                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-            },
             onDismiss = { externalDialog = null },
         )
     }
 }
 
 @Composable
-private fun ExternalDialog(c: Chapter, url: String, title: String, onSearch: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit) {
+private fun ExternalDialog(c: Chapter, url: String, title: String, onSearch: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(c.name) },
         text = {
             Text(
-                "Este capítulo é oficial do ${ExternalChapters.siteName(url)}. A MangaDex não tem as páginas, só o link, " +
-                    "e o site bloqueia a leitura por apps (erro 403).\n\nProcure \"$title\" em outra fonte (ex.: Mugiwaras Oficial para One Piece) ou leia no site oficial.",
+                "Este capítulo é oficial do ${ExternalChapters.siteName(url)}: a MangaDex não tem as páginas, só o link, " +
+                    "então ele não abre no MangaVerse.\n\nProcure \"$title\" em outra fonte (ex.: Mugiwaras Oficial para One Piece) e leia aqui mesmo.",
             )
         },
-        confirmButton = { TextButton({ onSearch() }) { Text("Outras fontes") } },
-        dismissButton = { TextButton({ onOpen() }) { Text("Abrir o site") } },
+        confirmButton = { TextButton({ onSearch() }) { Text("Procurar em outras fontes") } },
+        dismissButton = { TextButton({ onDismiss() }) { Text("Fechar") } },
     )
 }
 
@@ -490,7 +485,7 @@ private fun ChapterRow(
             if (info.isNotEmpty()) Text(info.joinToString(" · "), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         when {
-            external != null -> Icon(Icons.Default.OpenInNew, "Só no site oficial", tint = Color(0xFFF59E0B), modifier = Modifier.padding(12.dp).size(20.dp))
+            external != null -> Icon(Icons.Default.Block, "Não abre no app: procure em outra fonte", tint = Color(0xFFF59E0B), modifier = Modifier.padding(12.dp).size(20.dp))
             downloaded -> IconButton(onDelete) { Icon(Icons.Default.CheckCircle, "Baixado (toque para apagar)", tint = AccentLight) }
             task?.state == DownloadTask.State.ERROR -> IconButton(onRetry) { Icon(Icons.Default.ErrorOutline, "Falhou: ${task.error} (toque para tentar de novo)", tint = Color(0xFFF87171)) }
             task != null -> IconButton(onCancel) {

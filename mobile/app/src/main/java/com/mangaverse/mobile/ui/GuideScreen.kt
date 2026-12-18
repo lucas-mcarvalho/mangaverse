@@ -83,6 +83,18 @@ object GuidePrefs {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("theme", Context.MODE_PRIVATE)
     fun seen(ctx: Context) = prefs(ctx).getBoolean("guide_seen", false)
     fun markSeen(ctx: Context) = prefs(ctx).edit().putBoolean("guide_seen", true).apply()
+
+    /**
+     * Se o guia deve abrir sozinho agora: só na primeira vez que a pessoa abre o app. Fica marcado já ao abrir, para
+     * não voltar se ela sair do guia pelo "voltar" ou fechar o app no meio. Quem instalou por cima de outra versão já
+     * usou o app e não vê o guia sozinho. Depois disso ele abre pelo Nori ou em Ajustes → Guia do app.
+     */
+    fun takeFirstOpen(ctx: Context): Boolean {
+        if (seen(ctx)) return false
+        markSeen(ctx)
+        val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        return info.firstInstallTime == info.lastUpdateTime
+    }
 }
 
 private class GuidePage(
