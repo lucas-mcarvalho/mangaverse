@@ -116,9 +116,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     UpdatePrompt()
-                    // primeira abertura: mostra o guia do app (fica também em Ajustes → Guia do app)
+                    // primeira abertura: mostra o guia do app (fica também no Nori do Início e em Ajustes → Guia do app)
                     LaunchedEffect(Unit) {
-                        if (savedInstanceState == null && !GuidePrefs.seen(this@MainActivity)) nav.guide()
+                        if (savedInstanceState == null && GuidePrefs.takeFirstOpen(this@MainActivity)) nav.guide()
                     }
                     val open by pendingOpen.collectAsState()
                     LaunchedEffect(open) {

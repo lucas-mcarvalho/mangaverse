@@ -69,4 +69,4 @@ object ExternalChapters {
 
 /** Erro amigável no leitor quando o capítulo só existe no site oficial. */
 class ExternalChapterException(val url: String) :
-    Exception("Este capítulo é oficial do ${ExternalChapters.siteName(url)}: a MangaDex não tem as páginas, só o link, e o site bloqueia a leitura por apps (erro 403). Leia em outra fonte (ex.: Mugiwaras Oficial para One Piece) ou abra no site oficial.")
+    Exception("Este capítulo é oficial do ${ExternalChapters.siteName(url)}: a MangaDex não tem as páginas, só o link. Procure o título em outra fonte (ex.: Mugiwaras Oficial para One Piece) e leia aqui mesmo.")

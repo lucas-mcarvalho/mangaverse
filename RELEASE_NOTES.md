@@ -1,5 +1,21 @@
 # Notas de versão
 
+## 2026-12-18 — Guia só na primeira abertura e leitura só no app (Android 2.8.1)
+
+### Correções
+
+- **Guia do app só na primeira abertura.** Antes, quem saía do guia pelo "voltar" ou fechava o app no meio via o guia
+  de novo toda vez que abria o app. Agora ele aparece sozinho uma vez só, na primeira vez que o app é aberto no
+  aparelho, e não aparece para quem atualizou de uma versão anterior. Para rever: Nori no topo do Início ou
+  Ajustes → Guia do app.
+- **Sem redirecionar para o site oficial.** Os capítulos da MangaDex que só existem no site da editora (MANGA Plus)
+  não mandam mais para o navegador: o aviso oferece só procurar o título em outras fontes, para ler no próprio
+  MangaVerse.
+
+### Atualizar
+
+No Android, a 2.8.1 atualiza por cima da 2.8.0 (mesma assinatura).
+
 ## 2026-12-18 — Visual novo, Nori e HQs Marvel e DC (web 0.8.0)
 
 ### Novidades
