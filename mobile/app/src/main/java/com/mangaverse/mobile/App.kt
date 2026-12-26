@@ -9,6 +9,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import com.mangaverse.mobile.data.BackupManager
 import com.mangaverse.mobile.data.CoverFetcher
 import com.mangaverse.mobile.data.CoverKeyer
 import com.mangaverse.mobile.data.Db
@@ -43,6 +44,7 @@ class App : Application(), SingletonImageLoader.Factory {
     lateinit var notifications: Notifications
     lateinit var hunter: SourceHunter
     lateinit var adultFilter: AdultFilter
+    lateinit var backup: BackupManager
 
     override fun onCreate() {
         super.onCreate()
@@ -65,6 +67,7 @@ class App : Application(), SingletonImageLoader.Factory {
         extensions = ExtensionManager(this, network, scope)
         downloads = DownloadManager(this, extensions, scope)
         extensions.init()
+        backup = BackupManager(this)
         hunter = SourceHunter(this)
         adultFilter = AdultFilter(this)
         // caçada interrompida (app fechado no meio): remove as extensões que ela instalou só para testar

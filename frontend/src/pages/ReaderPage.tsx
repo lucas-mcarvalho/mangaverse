@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import { saveSourcePreference } from '../lib/sourcePreference'
+import { leftReader } from '../lib/lastRead'
 import type { ChapterView, ContentView, ReaderChapter } from '../api/types'
 import { ErrorState, PageLoader, Spinner } from '../components/ui'
 import { cx } from '../lib/format'
@@ -129,6 +130,9 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   useEffect(() => {
     if (!chapter.local && chapter.providerCode) saveSourcePreference(chapter.contentId, chapter.providerCode)
   }, [chapter.contentId, chapter.providerCode, chapter.local])
+
+  // ao sair, a página da obra volta para este capítulo
+  useEffect(() => () => leftReader(chapter.contentId, chapter.chapterId), [chapter.contentId, chapter.chapterId])
 
   // ---------- preferências e modo ----------
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs)
@@ -371,11 +375,13 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     if (modeMenu) { setModeMenu(false); return }
     if (!prefs.tapZones || w === 0) { setUi((v) => !v); return }
     const axis = vertical || mode === 'paged-vertical' ? y / h : x / w
-    if (axis < 0.3) { if (rtl) forward(); else backward() }
-    else if (axis > 0.7) { if (rtl) backward(); else forward() }
+    const edge = showUiRef.current ? 0.3 : 0.2 // sem os controles, quase a tela toda serve para trazê-los de volta
+    if (axis < edge) { if (rtl) forward(); else backward() }
+    else if (axis > 1 - edge) { if (rtl) backward(); else forward() }
     else setUi((v) => !v)
   }, [modeMenu, prefs.tapZones, vertical, mode, rtl, forward, backward])
 
+  const showUiRef = useRef(true)
   const [drag, setDrag] = useState(0) // deslocamento do paginador enquanto arrasta (px)
   const gesture = useRef<{
     pointers: Map<number, { x: number; y: number }>
@@ -510,6 +516,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   keepUi.current = sheet != null || modeMenu || !prefs.autoHide
   // controles fixos: sempre visíveis, independentemente de mouse e toques
   const showUi = ui || !prefs.autoHide
+  showUiRef.current = showUi
   const hideTimer = useRef<number | null>(null)
   const lastMouse = useRef<{ x: number; y: number } | null>(null)
   const scheduleHide = useCallback(() => {
@@ -534,7 +541,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     setUi(true)
     if (on) scheduleHide()
     setNotice(on
-      ? 'Os controles agora somem sozinhos. Mexa o mouse ou toque no centro da tela para mostrá-los.'
+      ? 'Os controles agora somem sozinhos. Para trazê-los de volta, toque no olho ou no meio da tela, ou mexa o mouse.'
       : 'Controles fixos: ficam sempre visíveis.')
   }
   const barHover = {
@@ -620,6 +627,14 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
         <span className="pointer-events-none absolute bottom-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] tabular-nums text-white/85">
           {ended ? 'Fim' : `${page + 1} / ${total}`}
         </span>
+      )}
+
+      {/* sem os controles, este botão fica sempre à vista (toque) para fixá-los de novo */}
+      {!showUi && !overlayOpen && (
+        <button className="absolute bottom-4 right-3 z-20 flex h-13 w-13 items-center justify-center rounded-full border border-white/35 bg-black/60 text-white"
+          onClick={toggleAutoHide} aria-label="Mostrar os controles" title="Mostrar os controles">
+          <Eye className="h-6 w-6" />
+        </button>
       )}
 
       {/* barra superior */}

@@ -16,10 +16,13 @@ import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -27,13 +30,20 @@ import coil3.toBitmap
 import com.mangaverse.mobile.MainActivity
 import com.mangaverse.mobile.R
 import com.mangaverse.mobile.app
+import com.mangaverse.mobile.data.BackupManager
 import com.mangaverse.mobile.data.CoverModel
+import com.mangaverse.mobile.data.LibraryUpdateResult
 import com.mangaverse.mobile.data.NewChapters
 import com.mangaverse.mobile.data.updateLibrary
 import com.mangaverse.mobile.update.AppRelease
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
@@ -58,20 +68,45 @@ class Notifications(private val context: Context) {
         if (reschedule) schedule(replace = true)
     }
 
+    // fora do backup: num aparelho novo ou depois de reinstalar, a permissão precisa ser pedida de novo
+    private val device = context.getSharedPreferences(BackupManager.DEVICE_PREFS, Context.MODE_PRIVATE)
+
     /** Se o app já pediu a permissão de notificações (Android 13+) — pede só uma vez sozinho. */
     var askedPermission: Boolean
-        get() = prefs.getBoolean("asked_permission", false)
-        set(v) = prefs.edit().putBoolean("asked_permission", v).apply()
+        get() = device.getBoolean("asked_permission", false)
+        set(v) = device.edit().putBoolean("asked_permission", v).apply()
 
     /** Se o botão dos Ajustes já pediu a permissão de novo (depois disso, abre os ajustes do Android). */
     var askedPermissionTwice: Boolean
-        get() = prefs.getBoolean("asked_permission_twice", false)
-        set(v) = prefs.edit().putBoolean("asked_permission_twice", v).apply()
+        get() = device.getBoolean("asked_permission_twice", false)
+        set(v) = device.edit().putBoolean("asked_permission_twice", v).apply()
+
+    /** Última varredura da biblioteca, mostrada nos Ajustes. */
+    data class LastCheck(val at: Long, val summary: String)
+
+    private val _lastCheck = MutableStateFlow(LastCheck(prefs.getLong("last_check", 0), prefs.getString("last_result", "").orEmpty()))
+    val lastCheck: StateFlow<LastCheck> = _lastCheck
+
+    fun recordCheck(r: LibraryUpdateResult) {
+        if (r.checked == 0) return // biblioteca vazia (ex.: antes de recuperar um backup): não conta como procura feita
+        val summary = buildString {
+            append("${r.checked} título(s) conferido(s), ")
+            append(if (r.newChapters == 0) "nenhum capítulo novo" else "${r.newChapters} capítulo(s) novo(s)")
+            if (r.failures.isNotEmpty()) append(". ${r.failures.size} falha(s): ${r.failures.first()}")
+        }
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong("last_check", now).putString("last_result", summary).apply()
+        _lastCheck.value = LastCheck(now, summary)
+    }
 
     fun canNotify(): Boolean =
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /** Como [canNotify], mas confere também se a categoria "Capítulos novos" não foi desligada no Android. */
+    fun canNotifyChapters(): Boolean = canNotify() &&
+        NotificationManagerCompat.from(context).getNotificationChannel(CHANNEL_CHAPTERS)?.importance != NotificationManager.IMPORTANCE_NONE
 
     fun createChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -103,9 +138,48 @@ class Notifications(private val context: Context) {
         wm.enqueueUniquePeriodicWork(WORK_NAME, if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
+    /**
+     * Procura capítulos novos já, sem esperar o horário: ao abrir o app, se passou do intervalo (há celulares que
+     * impedem o trabalho em segundo plano), ou quando a pessoa pede nos Ajustes ([force]).
+     */
+    fun checkNow(force: Boolean) {
+        val s = _settings.value
+        if (!force && (!s.chapters || System.currentTimeMillis() - _lastCheck.value.at < TimeUnit.HOURS.toMillis(s.intervalHours.toLong()))) return
+        val request = OneTimeWorkRequestBuilder<BackgroundCheckWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(workDataOf(KEY_FORCE to true))
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK_NOW, ExistingWorkPolicy.KEEP, request)
+    }
+
+    /** Se há uma procura pedida por [checkNow] em andamento. */
+    val checking: Flow<Boolean> get() = WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(WORK_NOW).map { l -> l.any { !it.state.isFinished } }
+
+    private val notifyLock = Mutex()
+
+    /**
+     * Avisa os capítulos novos que estão marcados no banco. Cada título só é desmarcado depois que o aviso dele saiu: se o
+     * Android encerrar o app no meio da varredura, ou a permissão estiver bloqueada, o aviso sai na próxima vez.
+     */
+    suspend fun notifyPending() {
+        if (!_settings.value.chapters || !canNotifyChapters()) return
+        notifyLock.withLock {
+            val hidden = context.app.extensions.hiddenSourceIds()
+            notifyNewChapters(context.app.db.pendingNews().filter { it.manga.source !in hidden })
+        }
+    }
+
+    /** A pessoa abriu a página do título: não precisa mais avisar. */
+    suspend fun seen(mangaId: Long) {
+        context.app.db.clearNews(mangaId)
+        NotificationManagerCompat.from(context).cancel(chapterNotificationId(mangaId))
+    }
+
+    private fun chapterNotificationId(mangaId: Long) = NOTIF_CHAPTERS_BASE + (mangaId % 100_000).toInt()
+
     /** Uma notificação por título com capítulo novo, agrupadas. */
-    suspend fun notifyNewChapters(news: List<NewChapters>) {
-        if (news.isEmpty() || !canNotify()) return
+    private suspend fun notifyNewChapters(news: List<NewChapters>) {
+        if (news.isEmpty()) return
         val nm = NotificationManagerCompat.from(context)
         news.forEach { n ->
             val latest = n.chapters.first()
@@ -120,7 +194,7 @@ class Notifications(private val context: Context) {
                 .setGroup(GROUP_CHAPTERS)
                 .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             cover(n.manga.source, n.manga.thumbnailUrl)?.let { builder.setLargeIcon(it) }
-            post(nm, NOTIF_CHAPTERS_BASE + (n.manga.id % 100_000).toInt(), builder)
+            if (post(nm, chapterNotificationId(n.manga.id), builder)) context.app.db.clearNews(n.manga.id)
         }
         if (news.size > 1) {
             val total = news.sumOf { it.chapters.size }
@@ -182,6 +256,8 @@ class Notifications(private val context: Context) {
         const val CHANNEL_UPDATES = "app_updates"
         private const val GROUP_CHAPTERS = "com.mangaverse.mobile.CHAPTERS"
         private const val WORK_NAME = "background-check"
+        private const val WORK_NOW = "background-check-now"
+        const val KEY_FORCE = "force"
         private const val NOTIF_UPDATE = 1
         private const val NOTIF_CHAPTERS_SUMMARY = 2
         private const val NOTIF_CHAPTERS_BASE = 1000
@@ -203,11 +279,20 @@ class BackgroundCheckWorker(context: Context, params: WorkerParameters) : Corout
         if (settings.chapters) {
             // as extensões carregam junto com o app; espera até 1 min por elas
             withTimeoutOrNull(60_000) { app.extensions.ready.first { it } } ?: return Result.retry()
-            val result = runCatching { updateLibrary(app) }.getOrElse {
-                Log.w("BackgroundCheck", "Falha ao atualizar a biblioteca", it)
+            // o que sobrou de uma varredura interrompida
+            app.notifications.notifyPending()
+            // a verificação feita há pouco (pelo app aberto ou à mão) já vale por esta
+            val recent = System.currentTimeMillis() - app.notifications.lastCheck.value.at < TimeUnit.MINUTES.toMillis(30)
+            if (recent && !inputData.getBoolean(Notifications.KEY_FORCE, false)) return Result.success()
+            try {
+                updateLibrary(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("BackgroundCheck", "Falha ao atualizar a biblioteca", e)
                 return Result.retry()
             }
-            app.notifications.notifyNewChapters(result.news)
+            app.notifications.notifyPending()
         }
         return Result.success()
     }

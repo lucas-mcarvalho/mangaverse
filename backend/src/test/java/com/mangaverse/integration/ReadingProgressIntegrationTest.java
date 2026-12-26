@@ -21,6 +21,7 @@ class ReadingProgressIntegrationTest extends IntegrationTestBase {
     @Autowired ReaderService reader;
     @Autowired ReadingProgressRepository progress;
     @Autowired LibraryEntryRepository library;
+    @Autowired com.mangaverse.library.LibraryService libraryService;
 
     @Test
     void progressIsPersistedUpdatedAndCompletedOnLastPage() {
@@ -50,6 +51,27 @@ class ReadingProgressIntegrationTest extends IntegrationTestBase {
         // Voltar a uma página anterior não desfaz a conclusão
         reader.saveProgress(admin(), ch1.getId(), new ReaderService.ProgressRequest(2, 20, null));
         assertThat(progress.findByUserIdAndChapterId(admin().getId(), ch1.getId()).orElseThrow().isCompleted()).isTrue();
+    }
+
+    @Test
+    void removedFromHistoryUntilReadAgain() {
+        Content c = newContent("Berserk", ContentType.MANGA);
+        ContentSource s = newSource(c, "h");
+        Chapter ch1 = remoteChapter(c, s, "h1", "1");
+        Chapter ch2 = remoteChapter(c, s, "h2", "2");
+        var page = org.springframework.data.domain.PageRequest.of(0, 10);
+        reader.saveProgress(admin(), ch1.getId(), new ReaderService.ProgressRequest(19, 20, null));
+        assertThat(progress.findRecent(admin().getId(), page)).hasSize(1);
+
+        var entry = library.findByUserIdAndContentId(admin().getId(), c.getId()).orElseThrow();
+        libraryService.clearHistory(admin(), entry.getId());
+        assertThat(progress.findRecent(admin().getId(), page)).isEmpty();
+        // o capítulo continua marcado como lido
+        assertThat(progress.findByUserIdAndChapterId(admin().getId(), ch1.getId()).orElseThrow().isCompleted()).isTrue();
+
+        reader.saveProgress(admin(), ch2.getId(), new ReaderService.ProgressRequest(1, 20, null));
+        assertThat(progress.findRecent(admin().getId(), page)).singleElement()
+                .satisfies(p -> assertThat(p.getChapter().getId()).isEqualTo(ch2.getId()));
     }
 
     @Test

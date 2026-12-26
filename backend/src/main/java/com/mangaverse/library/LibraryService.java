@@ -1,5 +1,6 @@
 package com.mangaverse.library;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -130,7 +131,8 @@ public class LibraryService {
             Content content = contents.getReferenceById(contentId);
             LibraryEntry entry = new LibraryEntry(user, content);
             entry.setStatus(req != null && req.status() != null ? req.status() : LibraryStatus.PLAN_TO_READ);
-            entry.setMonitored(req != null && Boolean.TRUE.equals(req.monitored()));
+            // favorito avisa dos capítulos novos, a menos que peçam o contrário
+            entry.setMonitored(req != null && (req.monitored() != null ? req.monitored() : Boolean.TRUE.equals(req.favorite())));
             entry.setAutoDownload(req != null && Boolean.TRUE.equals(req.autoDownload()));
             entry.setFavorite(req != null && Boolean.TRUE.equals(req.favorite()));
             return entries.save(entry);
@@ -145,6 +147,9 @@ public class LibraryService {
             entry.setStatus(req.status());
         }
         if (req.favorite() != null) {
+            if (req.favorite() && !entry.isFavorite()) {
+                entry.setMonitored(true); // favoritar liga o aviso de capítulos novos (dá para desligar na página da obra)
+            }
             entry.setFavorite(req.favorite());
         }
         if (req.monitored() != null) {
@@ -160,6 +165,14 @@ public class LibraryService {
                     .orElseThrow(() -> ApiException.notFound("Categoria não encontrada.")));
         }
         return entry;
+    }
+
+    /** Tira o título de "Continuar lendo". Os capítulos lidos continuam marcados e ele volta ao ser lido de novo. */
+    @Transactional
+    public void clearHistory(AppUser user, UUID entryId) {
+        entries.findForUser(entryId, user.getId())
+                .orElseThrow(() -> ApiException.notFound("Item da biblioteca não encontrado."))
+                .setHistoryClearedAt(Instant.now());
     }
 
     @Transactional

@@ -47,6 +47,8 @@ public class LibraryEntry {
     private Instant addedAt;
     private Instant lastReadAt;
     private Instant lastCheckedAt;
+    /** Leituras até aqui não aparecem em "Continuar lendo" (a pessoa removeu o título do histórico). */
+    private Instant historyClearedAt;
 
     protected LibraryEntry() {
     }
@@ -81,4 +83,6 @@ public class LibraryEntry {
     public void setLastReadAt(Instant lastReadAt) { this.lastReadAt = lastReadAt; }
     public Instant getLastCheckedAt() { return lastCheckedAt; }
     public void setLastCheckedAt(Instant lastCheckedAt) { this.lastCheckedAt = lastCheckedAt; }
+    public Instant getHistoryClearedAt() { return historyClearedAt; }
+    public void setHistoryClearedAt(Instant historyClearedAt) { this.historyClearedAt = historyClearedAt; }
 }

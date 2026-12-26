@@ -7,6 +7,7 @@ import type { Dashboard } from '../api/types'
 import { Nori } from '../components/Nori'
 import { Spotlight } from '../components/Spotlight'
 import { CardGridSkeleton, HorizontalRow, TitleCard } from '../components/TitleCard'
+import { RemoveFromHistoryButton } from '../components/RemoveFromHistoryButton'
 import { RemoveFromLibraryButton } from '../components/RemoveFromLibraryButton'
 import { Cover, ErrorState, ProgressBar, SectionTitle } from '../components/ui'
 import { downloadStatusLabel, timeAgo } from '../lib/format'
@@ -36,6 +37,7 @@ export default function DashboardPage() {
             actions: <>
               <Link to={`/ler/${c.chapterId}`} className="btn-primary"><BookOpen size={17} /> Continuar</Link>
               <Link to={`/conteudo/${c.contentId}`} className="btn-secondary">Ver obra</Link>
+              <RemoveFromHistoryButton entryId={c.entryId} title={c.title} />
               <RemoveFromLibraryButton entryId={c.entryId} contentId={c.contentId} title={c.title} />
             </>,
           }))} />

@@ -89,6 +89,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mangaverse.mobile.app
 import com.mangaverse.mobile.data.HistoryItem
 import com.mangaverse.mobile.data.LibraryManga
@@ -215,6 +216,8 @@ private fun LibraryTab(queueSize: Int) {
         scope.launch {
             val r = updateLibrary(app) { done, total -> progress = done.toFloat() / total.coerceAtLeast(1) }
             updating = false
+            // também vira notificação: diz quais títulos têm capítulo novo
+            if (r.newChapters > 0) app.scope.launch { app.notifications.notifyPending() }
             val msg = buildString {
                 append(if (r.newChapters == 0) "Nenhum capítulo novo" else "${r.newChapters} capítulo(s) novo(s) em ${r.updated} título(s)")
                 if (r.failures.isNotEmpty()) append(" · ${r.failures.size} falha(s): ${r.failures.first()}")
@@ -253,11 +256,15 @@ private fun LibraryTab(queueSize: Int) {
             val list = items
             when {
                 list == null -> Unit
-                list.isEmpty() -> EmptyState(
-                    "Sua biblioteca está vazia",
-                    "Procure títulos no Início ou na Pesquisa e toque em “Adicionar à biblioteca”.",
-                )
+                list.isEmpty() -> {
+                    val restore = rememberRestoreBackup()
+                    EmptyState(
+                        "Sua biblioteca está vazia",
+                        "Procure títulos no Início ou na Pesquisa e toque em “Adicionar à biblioteca”. Já usava o app? Recupere o backup.",
+                    ) { OutlinedButton(restore) { Text("Recuperar backup") } }
+                }
                 else -> {
+                    ChapterAlertsBlocked()
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LibrarySort.entries.forEach { s -> Pill(s.label, sort == s) { sort = s } }
                     }
@@ -286,6 +293,28 @@ private fun LibraryTab(queueSize: Int) {
                 }
             }
         }
+    }
+}
+
+/** Aviso na biblioteca quando o Android está barrando as notificações de capítulo novo. */
+@Composable
+private fun ChapterAlertsBlocked() {
+    val notifications = LocalContext.current.app.notifications
+    val nav = LocalNav.current
+    val settings by notifications.settings.collectAsState()
+    var allowed by remember { mutableStateOf(notifications.canNotifyChapters()) }
+    LifecycleResumeEffect(Unit) {
+        allowed = notifications.canNotifyChapters()
+        onPauseOrDispose { }
+    }
+    if (allowed || !settings.chapters) return
+    Row(
+        Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface2)
+            .clickable { nav.settings() }.padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("As notificações estão bloqueadas: você não é avisado dos capítulos novos.", fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
+        TextButton({ nav.settings() }) { Text("Resolver") }
     }
 }
 
@@ -327,7 +356,7 @@ private fun HistoryTab() {
         LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
             item(key = "now") {
                 val h = list.first()
-                ReadingNow(h, onResume = { resume(h) }, onOpen = { nav.manga(h.manga.id) }, onFavorite = { scope.launch { app.db.setFavorite(h.manga.id, true) } })
+                ReadingNow(h, onResume = { resume(h) }, onOpen = { nav.manga(h.manga.id) }, onFavorite = { scope.launch { app.db.setFavorite(h.manga.id, true) } }, onRemove = { scope.launch { app.db.clearHistory(h.manga.id) } })
             }
             if (list.size > 1) item(key = "others") { Text("Lidos antes", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)) }
             items(list.drop(1), key = { it.manga.id }) { h ->
@@ -345,13 +374,16 @@ private fun HistoryItem.state(): String? = when {
 
 /** Obra que está sendo lida agora: capa grande, progresso da obra inteira e atalhos. */
 @Composable
-private fun ReadingNow(h: HistoryItem, onResume: () -> Unit, onOpen: () -> Unit, onFavorite: () -> Unit) {
+private fun ReadingNow(h: HistoryItem, onResume: () -> Unit, onOpen: () -> Unit, onFavorite: () -> Unit, onRemove: () -> Unit) {
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface1)
-            .clickable(onClick = onOpen).padding(12.dp),
+            .clickable(onClick = onOpen).padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
     ) {
-        Text("LENDO AGORA", color = AccentLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        Row(Modifier.padding(top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("LENDO AGORA", color = AccentLight, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            IconButton(onRemove) { Icon(Icons.Default.Close, "Remover do histórico", tint = Muted) }
+        }
+        Row {
             Box(Modifier.width(96.dp)) { Cover(h.manga.source, h.manga.thumbnailUrl, Modifier.fillMaxWidth()) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(h.manga.title, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

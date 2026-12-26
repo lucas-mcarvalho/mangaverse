@@ -63,7 +63,7 @@ debug dela, e o Android recusa atualizar um app com assinatura diferente.
   para as categorias.
 - **Biblioteca:** títulos favoritos com capítulos não lidos, filtro, ordenação e "procurar capítulos novos" em todos.
 - **Histórico:** no topo, a obra que você está lendo agora (progresso da obra inteira, Continuar/Próximo capítulo,
-  Obra completa e Adicionar à biblioteca); abaixo, o último capítulo lido de cada título.
+  Obra completa, Adicionar à biblioteca e remover do histórico); abaixo, o último capítulo lido de cada título.
 - **Explorar:** fontes instaladas (filtradas pelos idiomas escolhidos); em cada fonte, Populares, Lançamentos,
   **Categorias** (os gêneros vêm dos filtros da própria extensão) e busca. O ícone no topo abre as **Extensões**.
 - **Extensões:** instalar, atualizar e remover; idiomas e repositórios.
@@ -146,10 +146,32 @@ A escolha fica salva no aparelho. A cor também pode ser escolhida na última te
   manda para o site oficial, a leitura é sempre no próprio MangaVerse.
 - **Zoom** com pinça ou toque duplo; com zoom, um dedo arrasta a página.
 - **Lista de capítulos** no próprio leitor (ícone de lista na barra de baixo) para pular para qualquer capítulo.
-- **Toques** nas bordas viram a página; o centro mostra/esconde os controles. **Teclas de volume** viram a página.
+- **Toques** nas bordas viram a página; as **teclas de volume** também.
+- As opções ficam **sempre visíveis**. O olho na barra de cima esconde tudo para ler sem elas; para trazê-las de volta,
+  toque no botão flutuante, no número da página ou no meio da tela. A escolha vale para os próximos capítulos.
+- Ao sair, a página do título volta para o capítulo que você estava lendo.
 - Pré-carrega as próximas páginas e o começo do próximo capítulo; cache de 512 MB de imagens.
 - Progresso salvo no aparelho; o capítulo é marcado como lido ao chegar ao fim.
 - Ajustes: fundo preto/cinza/branco, espaço entre páginas, tela ligada e número da página.
+
+## Notificações de capítulos novos
+
+O app procura capítulos novos dos títulos da biblioteca a cada 3, 6, 12 ou 24 horas (**Ajustes → Notificações**), mesmo
+fechado, e também ao ser aberto, se passou da hora. Cada capítulo novo fica marcado no banco até o aviso sair, então uma
+procura interrompida pelo Android não perde nada. Se os avisos não chegam, confira em Ajustes: a permissão de
+notificações, a **economia de bateria** (alguns celulares barram o trabalho em segundo plano) e o resultado da última
+procura. **Procurar agora** testa na hora.
+
+## Backup
+
+Ao sair do app, a biblioteca, o histórico, os capítulos lidos, os ajustes e a lista de extensões vão para
+`Documentos/MangaVerse/MangaVerse-backup-AAAA-MM-DD.mvbak`, que o Android não apaga junto com o app (Android 10+). Depois
+de reinstalar, o app pergunta na primeira abertura se você quer **recuperar**: escolha esse arquivo e ele junta os dados,
+reabre e baixa as extensões de novo. O Android não deixa o app reinstalado ler o arquivo sem essa escolha.
+
+Em **Ajustes → Backup** dá para salvar uma cópia em outro lugar (como o Google Drive) e recuperar a qualquer momento;
+nada do que já está no app é apagado. O arquivo é um JSON compactado (gzip). Capítulos baixados, senhas e tokens de
+fontes ficam de fora. O backup do Google, se estiver ligado no celular, também leva o banco e os ajustes.
 
 ## Limitações
 

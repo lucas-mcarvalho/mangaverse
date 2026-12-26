@@ -344,7 +344,8 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
 6. Na página do título: **Ler**, baixar capítulos individuais, por seleção, por volume ou *Baixar faltantes*.
 7. Ative **Monitorar novas edições** e, se quiser, **Baixar automaticamente** (exige também a opção
    global em Configurações).
-8. **Notificações**: além do sino no topo, o navegador pode avisar de capítulos novos dos títulos monitorados e de
+8. **Notificações**: favoritar um título já liga o monitoramento de capítulos novos (dá para desligar na página dele).
+   Além do sino no topo, o navegador pode avisar de capítulos novos dos títulos monitorados e de
    versão nova do MangaVerse (quando o servidor é atualizado aparece também uma faixa com *Recarregar*). Ligue em
    **Configurações → Notificações do navegador**. Funciona com uma aba aberta, mesmo minimizada, e o navegador só
    permite notificações em HTTPS ou em `localhost`.
@@ -368,8 +369,9 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
   toque/clique duplo ou `+`/`−`/`0`. Com zoom, arraste para mover a página.
 - Barra de baixo com a página atual, controle de página, capítulo anterior/próximo e a **lista de capítulos** (também
   na tecla `C`), que mostra o que já foi lido e onde você parou.
-- Os controles ficam **sempre visíveis**; o botão de olho na barra de cima faz com que sumam sozinhos (mexer o mouse ou
-  tocar no centro mostra de novo).
+- Os controles ficam **sempre visíveis**; o botão de olho na barra de cima faz com que sumam sozinhos. Para
+  trazê-los de volta: mexa o mouse, toque no botão flutuante (que os fixa de novo) ou no meio da tela.
+- Ao sair, a página da obra volta para o capítulo que você estava lendo.
 - Ajustes: fundo preto/cinza/branco, duas páginas lado a lado, página cabendo na tela ou ocupando a largura, largura
   da rolagem contínua, espaço entre páginas, toques nas bordas, tela ligada e número da página.
 - Pré-carrega as próximas páginas e o começo do próximo capítulo; ao terminar, o capítulo é marcado como lido.
@@ -446,6 +448,9 @@ ao preparar a tradução novamente. O arquivo original e o progresso de leitura 
 da resolução e da disponibilidade das páginas na fonte; não há tempo fixo prometido.
 
 ### Remover títulos em leitura
+
+**Remover do histórico**, em **Continuar lendo**, tira o título só dali: ele segue na biblioteca, com os capítulos lidos
+marcados, e volta ao ser lido de novo.
 
 Use **Remover** no cartão de **Minha Biblioteca** ou de **Continuar lendo**. A ação remove a entrada
 da biblioteca e o título sai de **Continuar lendo**, preservando arquivos baixados e histórico.

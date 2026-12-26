@@ -67,6 +67,12 @@ public class LibraryController {
         return ResponseEntity.noContent().build();
     }
 
+    @DeleteMapping("/{entryId}/history")
+    public ResponseEntity<Void> clearHistory(@PathVariable UUID entryId) {
+        library.clearHistory(currentUser.get(), entryId);
+        return ResponseEntity.noContent().build();
+    }
+
     public record ImportRequest(@NotBlank @Size(max = 4096) String path, ContentType type) {
     }
 

@@ -15,6 +15,8 @@ import { TranslationControls } from '../components/TranslationControls'
 import { useToast } from '../components/Toast'
 import { Badge, Cover, EmptyState, ErrorState, PageLoader, Spinner, Toggle } from '../components/ui'
 import { groupByVolume } from '../lib/chapters'
+import { NextReleaseRow } from '../components/NextReleaseRow'
+import { takeLeftChapter } from '../lib/lastRead'
 import { loadSourcePreference, saveSourcePreference } from '../lib/sourcePreference'
 import { cx, downloadStatusLabel, formatBytes, formatDate, languageLabel, publicationLabel, statusLabel, timeAgo, typeLabel } from '../lib/format'
 import { Hero } from './RemoteTitlePage'
@@ -119,6 +121,10 @@ export default function ContentPage() {
     (lang === 'all' || c.language === lang || (lang === 'local' && c.providerCode === 'local')) &&
     (!onlyUnread || !c.read) && (!onlyDownloaded || c.downloaded) && matchesChapter(c, controls.query)),
   [data, activeSource, lang, onlyUnread, onlyDownloaded, controls.query])
+  // previsão do próximo capítulo: segue a fonte e o idioma escolhidos, mas não os filtros de lidos/baixados/busca
+  const forecastChapters = useMemo(() => (data?.chapters ?? []).filter((c) =>
+    (activeSource === 'all' || c.providerCode === activeSource) && (lang === 'all' || c.language === lang)),
+  [data, activeSource, lang])
   const preferred = settings?.languages[0] ?? 'pt-br'
   /** Uma linha por número de capítulo: escolhe a melhor versão e guarda as alternativas. */
   const rows = useMemo(() => {
@@ -134,6 +140,16 @@ export default function ContentPage() {
       return { chapter: sorted[0], alternatives: sorted.slice(1) }
     })
   }, [chapters, bestOnly, preferred])
+  // saindo do leitor: volta para o capítulo, não para o topo da página
+  const [leftChapter, setLeftChapter] = useState<string | null>(null)
+  useEffect(() => setLeftChapter(takeLeftChapter(contentId)), [contentId])
+  useEffect(() => {
+    if (!leftChapter || !rows.length) return
+    // com "melhor versão" ligado, o capítulo lido pode estar recolhido na linha de outra versão do mesmo número
+    const row = rows.find((r) => r.chapter.id === leftChapter || r.alternatives.some((a) => a.id === leftChapter))
+    if (row) document.querySelector(`[data-chapter="${row.chapter.id}"]`)?.scrollIntoView({ block: 'center' })
+    setLeftChapter(null)
+  }, [leftChapter, rows])
   const languages = useMemo(() => Array.from(new Set((data?.chapters ?? []).map((c) => c.language).filter(Boolean))) as string[], [data])
   const volumes = useMemo(() => Array.from(new Set((data?.chapters ?? []).filter((c) => c.downloadable && c.volume).map((c) => c.volume!))), [data])
   const resumeChapter = data?.chapters.find((c) => c.id === next?.chapterId)
@@ -170,6 +186,7 @@ export default function ContentPage() {
             {data.artists.length > 0 && <><dt className="text-zinc-500">Arte</dt><dd>{data.artists.join(', ')}</dd></>}
             {data.publisher && <><dt className="text-zinc-500">Editora</dt><dd>{data.publisher}</dd></>}
             <dt className="text-zinc-500">Progresso</dt><dd>{data.readChapters}/{data.totalChapters} lidos · {data.downloadedChapters} no disco</dd>
+            <NextReleaseRow chapters={forecastChapters} status={data.status} comic={comic} />
             {lib?.lastCheckedAt && <><dt className="text-zinc-500">Verificado</dt><dd>{timeAgo(lib.lastCheckedAt)}</dd></>}
           </dl>
           <div className="flex flex-wrap gap-2 pt-1">
@@ -260,7 +277,7 @@ export default function ContentPage() {
           <ExternalLink className="h-5 w-5 shrink-0 text-amber-300" />
           <p className="flex-1 text-amber-100">
             {data.officialOnlyCount} {comic ? 'edição(ões)' : 'capítulo(s)'} só estão disponíveis no site oficial da editora (ex.: MANGA Plus),
-            sem páginas hospedadas nas fontes vinculadas. Outras fontes instaladas podem ter esses capítulos.
+            sem páginas nas fontes vinculadas, então não abrem aqui. Vincule outra fonte que tenha as páginas (ex.: Mugiwaras Oficial para One Piece).
           </p>
           <button className="btn-secondary" disabled={findSources.isPending} onClick={() => findSources.mutate()}>
             {findSources.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Procurar em outras fontes
@@ -320,7 +337,7 @@ export default function ContentPage() {
             </div>
             <ul className="divide-y divide-ink-700">
               {g.items.map((c) => (
-                <li key={c.id} className={cx('flex items-center gap-3 px-4 py-2.5 text-sm', c.read && 'opacity-60')}>
+                <li key={c.id} data-chapter={c.id} className={cx('flex items-center gap-3 px-4 py-2.5 text-sm', c.read && 'opacity-60')}>
                   <input type="checkbox" className="accent-accent-500" checked={selected.has(c.id)} onChange={() => toggleSel(c.id)} />
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 truncate text-zinc-100">
@@ -351,7 +368,10 @@ export default function ContentPage() {
                   {c.readable ? (
                     <Link to={`/ler/${c.id}`} className="btn-secondary px-2.5 py-1.5"><BookOpen className="h-4 w-4" /> Ler</Link>
                   ) : c.externalUrl ? (
-                    <a href={c.externalUrl} target="_blank" rel="noreferrer noopener" className="btn-ghost px-2.5 py-1.5 text-amber-300" title="Capítulo oficial, disponível apenas no site da editora"><ExternalLink className="h-4 w-4" /> Site oficial</a>
+                    <button className="btn-ghost px-2.5 py-1.5 text-amber-300" disabled={findSources.isPending} onClick={() => findSources.mutate()}
+                      title="A fonte vinculada não tem as páginas deste capítulo: procura o título nas outras fontes instaladas para ler aqui">
+                      <Sparkles className="h-4 w-4" /> Outras fontes
+                    </button>
                   ) : <Badge>Metadados</Badge>}
                 </li>
               ))}

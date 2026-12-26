@@ -57,6 +57,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.os.PowerManager
 import com.mangaverse.mobile.app
 import com.mangaverse.mobile.update.AppRelease
 import com.mangaverse.mobile.update.AppUpdater.State
@@ -216,6 +219,8 @@ fun SettingsScreen() {
 
             NotificationSettings()
 
+            BackupSettings()
+
             Text("Conteúdo", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { nav.extensions() }.padding(14.dp),
@@ -266,12 +271,17 @@ private fun NotificationSettings() {
     val notifications = ctx.app.notifications
     val settings by notifications.settings.collectAsState()
     // relê a permissão quando a tela volta (o usuário pode ter mudado nos ajustes do Android)
-    var allowed by remember { mutableStateOf(notifications.canNotify()) }
+    var allowed by remember { mutableStateOf(notifications.canNotifyChapters()) }
+    val power = remember { ctx.getSystemService(PowerManager::class.java) }
+    var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    val lastCheck by notifications.lastCheck.collectAsState()
+    val checking by remember { notifications.checking }.collectAsState(false)
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        allowed = notifications.canNotify()
+        allowed = notifications.canNotifyChapters()
+        unrestricted = power.isIgnoringBatteryOptimizations(ctx.packageName)
         onPauseOrDispose { }
     }
-    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = notifications.canNotify() }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = notifications.canNotifyChapters() }
 
     Text("Notificações", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
     if (!allowed) {
@@ -310,7 +320,27 @@ private fun NotificationSettings() {
                 Pill("$h h", settings.intervalHours == h) { notifications.updateSettings(settings.copy(intervalHours = h)) }
             }
         }
-        Text("Só com internet. O Android pode adiar um pouco para economizar bateria.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        Text("Só com internet. O Android pode adiar um pouco para economizar bateria. Se atrasar, o app procura ao ser aberto.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
+        Text(if (lastCheck.at > 0) "Última procura: ${dateTime(lastCheck.at)}" else "Nenhuma procura feita ainda", fontWeight = FontWeight.SemiBold)
+        if (lastCheck.summary.isNotBlank()) Text(lastCheck.summary, color = Muted, fontSize = 12.sp)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton({ notifications.checkNow(force = true) }, enabled = !checking && settings.chapters) { Text(if (checking) "Procurando…" else "Procurar agora") }
+            if (checking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AccentLight)
+        }
+    }
+    if (!unrestricted) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
+        Text("Economia de bateria ligada", fontWeight = FontWeight.SemiBold)
+        Text("O Android pode atrasar ou impedir os avisos com o app fechado. Permita o uso sem restrição para recebê-los na hora.", color = Muted, fontSize = 12.sp)
+        OutlinedButton(
+            {
+                @SuppressLint("BatteryLife") // o app é instalado por fora da Play Store e depende disto para avisar
+                val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", ctx.packageName, null))
+                runCatching { ctx.startActivity(ask) }.onFailure { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            },
+            Modifier.padding(top = 8.dp),
+        ) { Text("Permitir em segundo plano") }
     }
 }
 

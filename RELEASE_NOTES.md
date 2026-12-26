@@ -1,5 +1,54 @@
 # Notas de versão
 
+## 2026-12-26 — Avisos de capítulo novo, leitor com opções fixas e backup (web 0.10.0 e Android 2.10.0)
+
+### Novidades
+
+- **Backup que sobrevive à desinstalação (Android).** Ao sair do app, a biblioteca, o histórico, os capítulos lidos e os
+  ajustes são salvos em `Documentos/MangaVerse`. Se você apagar o app e instalar de novo, ele pergunta na primeira
+  abertura se quer recuperar: escolha o arquivo e tudo volta, inclusive as extensões, que são baixadas de novo. Em
+  Ajustes → Backup dá para salvar uma cópia em outro lugar (como o Google Drive) ou recuperar quando quiser. Os
+  capítulos baixados e as senhas de fontes não entram. O backup automático precisa do Android 10 ou mais novo.
+- **Ler sem as opções.** O ícone de olho, na barra de cima do leitor, esconde as opções. Um botão flutuante fica sempre à
+  vista para trazê-las de volta, e um toque em quase toda a tela também serve.
+- **Remover do histórico** também o último mangá lido: no Android, no cartão "Lendo agora"; na web, em "Continuar
+  lendo". Os capítulos continuam marcados como lidos.
+- **Procurar agora**, em Ajustes → Notificações (Android), com a data e o resultado da última procura.
+
+### Correções
+
+- **Capítulos novos dos favoritos agora são avisados.**
+  - Android: se o sistema interrompia a procura no meio, os capítulos já encontrados nunca viravam aviso. Agora cada um
+    fica marcado até o aviso sair. O app também procura ao ser aberto, se passou da hora, e os Ajustes permitem liberar
+    o MangaVerse da economia de bateria. A biblioteca mostra um alerta quando as notificações estão bloqueadas.
+  - Web: favoritar um título não ligava o monitoramento, e nada era verificado. Agora liga, inclusive nos favoritos que
+    já existiam. Dá para desligar na página da obra.
+- **As opções do leitor não somem mais sozinhas** no Android.
+- **Ao sair de um capítulo, a página da obra volta para ele**, e não para o topo. Se você trocou de capítulo dentro do
+  leitor, ela vai até o último aberto.
+- Uma fonte que falha e devolve a lista vazia não apaga mais os capítulos e o progresso do título.
+
+### Atualizar
+
+No Android, a 2.10.0 atualiza por cima da 2.8.1 e da 2.9.0 (mesma assinatura). Na web, `docker compose up -d --build`.
+
+## 2026-12-20 — Previsão do próximo capítulo (web 0.9.0 e Android 2.9.0)
+
+### Novidades
+
+- **Previsão do próximo capítulo.** A página da obra mostra quando o próximo capítulo deve sair, por exemplo
+  "Próximo capítulo: previsto para qui., 24 de dez. · ritmo semanal". As fontes não informam a data oficial, então ela
+  é estimada pelas datas dos últimos lançamentos. Cada número de capítulo conta uma vez, na data em que apareceu
+  primeiro, e capítulos lançados no mesmo dia contam como um lançamento só.
+- Se a data prevista passa sem capítulo novo, aparece "atrasado" com a data que era esperada.
+- A previsão não aparece quando o ritmo é irregular, quando há menos de 4 lançamentos com data, quando a obra está
+  finalizada, cancelada ou em hiato, e quando ela está parada há muito tempo. Na web, a previsão segue a fonte e o
+  idioma escolhidos na lista de capítulos.
+
+### Atualizar
+
+No Android, a 2.9.0 atualiza por cima da 2.8.1 (mesma assinatura).
+
 ## 2026-12-18 — Guia só na primeira abertura e leitura só no app (Android 2.8.1)
 
 ### Correções

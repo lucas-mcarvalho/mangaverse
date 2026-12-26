@@ -146,7 +146,7 @@ private val pages = listOf(
     ) { MangaMock() },
     GuidePage(Pose.READ,
         "5. Leitor",
-        "Chegamos ao leitor! Toque nas bordas para virar a página e no centro para mostrar os controles.",
+        "Chegamos ao leitor! Toque nas bordas para virar a página e no olho para ler sem as opções na tela.",
         listOf(
             "Modos: rolagem contínua (webtoon), esquerda → direita, direita → esquerda e vertical.",
             "Toque duplo ou pinça para zoom. As teclas de volume também viram a página.",
