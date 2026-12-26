@@ -1,5 +1,23 @@
 # Notas de versão
 
+## 2026-12-26 — Sites que bloqueiam apps abrem dentro do leitor (Android 2.12.0)
+
+### Novidades
+
+- **Sites que bloqueiam apps abrem dentro do leitor** (Mugiwaras Oficial, Leitor de Mangás). Em vez da tela "Capítulo
+  bloqueado pelo site", o capítulo aparece na página do próprio site, com os anúncios e a verificação dele. Título,
+  capítulo anterior e próximo, lista de capítulos, histórico e a marca de lido são do app.
+- **Janelas abertas pelo site** aparecem por cima, com o botão para voltar ao capítulo. As que ele tenta abrir sem um
+  toque são barradas.
+- **Aviso de espera** quando a fonte demora a liberar o capítulo.
+
+### Bom saber
+
+- Cada capítulo novo desses sites pode levar até 20 segundos para abrir.
+- Na primeira visita, o site pode avisar "Bloqueador detectado": toque em **Abrir de novo** (a seta circular na barra de
+  cima).
+- Baixar capítulos e os modos de leitura do app não funcionam nesses sites.
+
 ## 2026-12-26 — O que mudou e capítulos bloqueados pelo site (Android 2.11.0)
 
 ### Novidades
