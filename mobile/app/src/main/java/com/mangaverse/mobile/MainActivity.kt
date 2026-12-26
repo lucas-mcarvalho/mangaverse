@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
                                 e.arguments!!.getLong("id"), onBack = { controller.popBackStack() },
                                 // trocar de capítulo substitui o leitor atual: "voltar" sai do leitor
                                 openChapter = { id -> controller.navigate("read/$id") { popUpTo("read/{id}") { inclusive = true } } },
+                                onChapterShown = { id -> controller.previousBackStackEntry?.savedStateHandle?.set(LAST_CHAPTER, id) },
                             )
                         }
                     }

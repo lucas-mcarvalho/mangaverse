@@ -179,14 +179,17 @@ class ReaderChapter(val manga: Manga, val chapter: Chapter, val pages: List<Any>
     val pageCount get() = pages.size
 }
 
-/** O site só mostra o capítulo a quem o abre nele (captcha, espera com anúncio, páginas protegidas): dá para ler em [url]. */
-class SiteCheckException(val url: String, val manga: Manga, sourceName: String, cause: Throwable) :
-    Exception("$sourceName não liberou as páginas para o app. Você pode ler no site, sem sair do MangaVerse (faça a verificação, se aparecer), ou procurar o título em outra fonte e continuar de onde parou.", cause)
+/**
+ * O site não entregou as páginas ao app. Com [cloudflare], a verificação feita no navegador do app libera a extensão; sem ele
+ * (captcha, espera com anúncio, páginas protegidas), só dá para ler na página do site ([url]), que abre dentro do leitor.
+ */
+class SiteCheckException(val url: String, val manga: Manga, val chapter: Chapter, val sourceName: String, val cloudflare: Boolean, cause: Throwable) :
+    Exception("$sourceName pediu uma verificação antes de liberar as páginas. Faça a verificação no site, sem sair do MangaVerse, e volte; ou procure o título em outra fonte e continue de onde parou.", cause)
 
-/** Acesso negado (ou uma etapa do site não cumprida: 400/401) ou Cloudflare que não passou sozinho: abrir o site no navegador do app pode liberar. */
-private fun needsSiteCheck(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
-    (it as? HttpException)?.code in setOf(400, 401, 403) || "cloudflare" in it.message.orEmpty().lowercase()
-}
+private fun isCloudflare(e: Throwable) = generateSequence(e) { it.cause }.any { "cloudflare" in it.message.orEmpty().lowercase() }
+
+/** Acesso negado, ou uma etapa do site não cumprida (400/401). */
+private fun isDenied(e: Throwable) = generateSequence(e) { it.cause }.any { (it as? HttpException)?.code in setOf(400, 401, 403) }
 
 suspend fun loadReaderChapter(app: App, chapterId: Long): ReaderChapter {
     val chapter = app.db.getChapter(chapterId) ?: error("Capítulo não encontrado")
@@ -199,11 +202,14 @@ suspend fun loadReaderChapter(app: App, chapterId: Long): ReaderChapter {
         // MangaDex: capítulos oficiais (MANGA Plus etc.) não têm páginas e dão 403; explica em vez do erro cru
         val mangaDex = ExternalChapters.isMangaDex(source)
         if (mangaDex) ExternalChapters.cached(chapter)?.let { throw ExternalChapterException(it) }
+        fun siteCheck(cloudflare: Boolean, cause: Throwable) =
+            SiteCheckException(runCatching { source.getChapterUrl(chapter.toSChapter()) }.getOrDefault(source.baseUrl), manga, chapter, source.name, cloudflare, cause)
         val list = try {
             withContext(Dispatchers.IO) { source.getPageList(chapter.toSChapter()) }
         } catch (e: Exception) {
             if (mangaDex) ExternalChapters.lookup(app, listOf(chapter))[chapter.id]?.let { throw ExternalChapterException(it) }
-            if (needsSiteCheck(e)) throw SiteCheckException(runCatching { source.getChapterUrl(chapter.toSChapter()) }.getOrDefault(source.baseUrl), manga, source.name, e)
+            if (isCloudflare(e)) throw siteCheck(cloudflare = true, e)
+            if (isDenied(e)) throw siteCheck(cloudflare = false, e)
             throw e
         }
         if (list.isEmpty() && mangaDex) ExternalChapters.lookup(app, listOf(chapter))[chapter.id]?.let { throw ExternalChapterException(it) }
@@ -223,30 +229,44 @@ private fun guessMode(m: Manga): Mode {
 }
 
 @Composable
-fun ReaderScreen(chapterId: Long, onBack: () -> Unit, openChapter: (Long) -> Unit) {
+fun ReaderScreen(chapterId: Long, onBack: () -> Unit, openChapter: (Long) -> Unit, onChapterShown: (Long) -> Unit = {}) {
     val app = LocalContext.current.app
     val load = rememberLoad(chapterId) { loadReaderChapter(app, chapterId) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val check = load.cause as? SiteCheckException
+        if (load.data == null && load.error != null && check?.cloudflare == false) {
+            // abrir de novo passa outra vez pela extensão: é a tentativa dela que costuma destravar a página do capítulo no site
+            SiteReader(check, onBack, onReopen = { id -> if (id == chapterId) load.reload() else openChapter(id) }, openChapter, onChapterShown)
+            return@Box
+        }
         // ao voltar do site, esta tela é refeita e tenta carregar o capítulo de novo sozinha
         if (load.data == null && load.error != null && check != null) SiteCheckBox(check) { load.reload() }
         else LoadView(load) { chapter ->
             if (chapter.pages.isEmpty()) ErrorBox("Este capítulo não tem páginas.") { load.reload() }
             else Reader(chapter, onBack, openChapter)
         }
+        if (load.data == null && load.loading) SlowSourceHint(Modifier.align(Alignment.BottomCenter))
         if (load.data == null) {
             IconButton(onBack, Modifier.statusBarsPadding().padding(4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White) }
         }
     }
 }
 
+/** Fontes com verificação chegam a levar 20 segundos para responder: depois de um tempo, diz que ainda está tentando. */
+@Composable
+private fun SlowSourceHint(modifier: Modifier) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(4000); slow = true }
+    if (slow) Text("Esta fonte demora um pouco para liberar o capítulo. Aguarde…", color = Muted, textAlign = TextAlign.Center, modifier = modifier.navigationBarsPadding().padding(32.dp))
+}
+
 @Composable
 private fun SiteCheckBox(check: SiteCheckException, onRetry: () -> Unit) {
     val nav = LocalNav.current
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Capítulo bloqueado pelo site", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center)
+        Text("O site pediu uma verificação", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center)
         Text(check.message.orEmpty(), color = Muted, textAlign = TextAlign.Center)
-        Button({ nav.webView(check.url, check.manga.source) }, modifier = Modifier.height(46.dp)) { Text("Ler no site") }
+        Button({ nav.webView(check.url, check.manga.source) }, modifier = Modifier.height(46.dp)) { Text("Abrir o site") }
         Button({ nav.sourceHunt(check.manga.id) }, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = Surface2)) { Text("Procurar outra fonte") }
         Button(onRetry, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = Surface2)) { Text("Tentar novamente") }
     }
@@ -547,7 +567,7 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         }
     }
 
-    if (chapterList) ChapterListSheet(chapter, onClose = { chapterList = false }) { id -> chapterList = false; if (id != chapter.chapter.id) openChapter(id) }
+    if (chapterList) ChapterListSheet(chapter.manga, chapter.chapter.id, onClose = { chapterList = false }) { id -> chapterList = false; if (id != chapter.chapter.id) openChapter(id) }
 
     if (settings) {
         ModalBottomSheet({ settings = false }, containerColor = Surface1) {
@@ -755,18 +775,18 @@ private fun modeIcon(m: Mode) = when (m) {
 /** Lista de todos os capítulos da obra, aberta de dentro do leitor, para pular para qualquer um. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChapterListSheet(current: ReaderChapter, onClose: () -> Unit, onPick: (Long) -> Unit) {
+internal fun ChapterListSheet(manga: Manga, currentId: Long, onClose: () -> Unit, onPick: (Long) -> Unit) {
     val app = LocalContext.current.app
     var newestFirst by remember { mutableStateOf(true) }
     var all by remember { mutableStateOf<List<Chapter>?>(null) }
-    LaunchedEffect(Unit) { all = readingOrder(app.db.chapters(current.manga.id)) }
+    LaunchedEffect(Unit) { all = readingOrder(app.db.chapters(manga.id)) }
     ModalBottomSheet(onClose, containerColor = Surface1) {
         val list = all
         Column(Modifier.padding(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Capítulos", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    if (list != null) Text("${list.count { it.read }} de ${list.size} lidos · ${current.manga.title}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (list != null) Text("${list.count { it.read }} de ${list.size} lidos · ${manga.title}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 androidx.compose.material3.TextButton({ newestFirst = !newestFirst }) { Text(if (newestFirst) "Mais novos primeiro" else "Mais antigos primeiro", fontSize = 12.sp) }
             }
@@ -775,11 +795,11 @@ private fun ChapterListSheet(current: ReaderChapter, onClose: () -> Unit, onPick
                 return@Column
             }
             val shown = if (newestFirst) list.asReversed() else list
-            val currentIndex = shown.indexOfFirst { it.id == current.chapter.id }.coerceAtLeast(0)
+            val currentIndex = shown.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
             val state = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), state = state) {
                 itemsIndexed(shown, key = { _, c -> c.id }) { _, c ->
-                    val isCurrent = c.id == current.chapter.id
+                    val isCurrent = c.id == currentId
                     Row(
                         Modifier.fillMaxWidth().background(if (isCurrent) Accent.copy(alpha = .22f) else Color.Transparent)
                             .clickable { onPick(c.id) }.padding(horizontal = 20.dp, vertical = 12.dp),

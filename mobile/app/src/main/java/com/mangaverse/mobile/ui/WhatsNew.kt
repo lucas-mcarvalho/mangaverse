@@ -30,6 +30,14 @@ class VersionNotes(val version: String, val items: List<String>)
 object WhatsNew {
     val versions = listOf(
         VersionNotes(
+            "2.12.0",
+            listOf(
+                "Mugiwaras Oficial, Leitor de Mangás e outros sites que bloqueiam apps: o capítulo agora abre dentro do leitor, na página do próprio site, com os anúncios dele. Título, capítulo anterior e próximo, histórico e “lido” funcionam como nos outros.",
+                "Janelas que o site abrir aparecem por cima: feche e volte para o capítulo.",
+                "Se o site avisar “Bloqueador detectado”, toque em Abrir de novo (a seta circular na barra de cima).",
+            ),
+        ),
+        VersionNotes(
             "2.11.0",
             listOf(
                 "Capítulo com “HTTP error 403”: alguns sites, como Leitor de Mangás e Mugiwaras Oficial, passaram a bloquear as páginas para apps. Agora o leitor explica o que houve e deixa ler no site, sem sair do MangaVerse, ou procurar outra fonte.",
