@@ -39,7 +39,8 @@ fechado e avisa:
 No Android 13+ o app pede a permissão de notificações na primeira abertura. Os avisos e o intervalo ficam em
 **Início → ⚙ Ajustes → Notificações**.
 
-Para publicar uma versão: aumente `versionCode` e `versionName` em `app/build.gradle.kts` e rode
+Para publicar uma versão: aumente `versionCode` e `versionName` em `app/build.gradle.kts`, escreva as novidades em
+`ui/WhatsNew.kt` (o app as mostra depois de atualizar) e rode
 `./release.sh "notas da versão"` (precisa do `gh` logado). Gere sempre na mesma máquina: o APK é assinado com a chave de
 debug dela, e o Android recusa atualizar um app com assinatura diferente.
 

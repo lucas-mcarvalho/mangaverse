@@ -162,6 +162,7 @@ fun SettingsScreen() {
     val state by updater.state.collectAsState()
     val settings by updater.settings.collectAsState()
     val extSettings by app.extensions.settings.collectAsState()
+    var news by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -206,8 +207,10 @@ fun SettingsScreen() {
                         OutlinedButton({ scope.launch { updater.check(manual = true) } }, enabled = !busy) { Text("Procurar atualização") }
                     }
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AccentLight)
+                    TextButton({ news = true }) { Text("O que mudou") }
                 }
             }
+            if (news) WhatsNewDialog(WhatsNew.versions) { news = false }
             ToggleRow(
                 "Procurar ao abrir o app", "Confere se há versão nova (no máximo a cada 6 horas).", settings.checkOnStart,
             ) { updater.updateSettings(settings.copy(checkOnStart = it)) }
