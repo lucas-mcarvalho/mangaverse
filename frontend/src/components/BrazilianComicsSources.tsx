@@ -7,7 +7,7 @@ import { useToast } from './Toast'
 import { Badge, SectionTitle, Spinner } from './ui'
 
 const HQ_NOW_PACKAGE = 'eu.kanade.tachiyomi.extension.pt.hqnow'
-const KEIYOUSHI = 'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json'
+const KEIYOUSHI = 'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json'
 
 export function BrazilianComicsSources({ providers, online }: { providers: ProviderView[]; online: boolean }) {
   const qc = useQueryClient()

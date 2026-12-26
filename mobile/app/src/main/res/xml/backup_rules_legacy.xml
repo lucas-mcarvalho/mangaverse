@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Backup do Google até o Android 11: banco e ajustes, sem os capítulos baixados (passariam do limite de 25 MB). -->
+<full-backup-content>
+    <include domain="database" path="." />
+    <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="device.xml" />
+    <exclude domain="sharedpref" path="source_hunt.xml" />
+</full-backup-content>

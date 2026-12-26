@@ -6,8 +6,13 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- avisos de capítulos novos e de versão nova do app (Android 13+ pede ao usuário) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- celulares que economizam bateria demais impedem a procura de capítulos novos com o app fechado -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:name=".App"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup_rules"
+        android:fullBackupContent="@xml/backup_rules_legacy"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="MangaVerse"

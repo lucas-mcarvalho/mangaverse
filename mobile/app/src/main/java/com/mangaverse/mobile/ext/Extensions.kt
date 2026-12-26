@@ -125,6 +125,7 @@ class ExtensionManager(private val context: Context, private val network: Networ
             loadInstalled()
             _ready.value = true
             refreshRepo()
+            reinstallMissing()
         }
     }
 
@@ -170,6 +171,27 @@ class ExtensionManager(private val context: Context, private val network: Networ
         val known = prefs.getStringSet("adult_sources", emptySet()).orEmpty()
         val ids = ext.sources.map { it.id.toString() }
         if (!known.containsAll(ids)) prefs.edit().putStringSet("adult_sources", known + ids).apply()
+    }
+
+    /**
+     * Anota as extensões instaladas nos ajustes. Eles entram no backup, os arquivos das extensões não: depois de recuperar
+     * um backup, [reinstallMissing] baixa de novo do repositório as que estão anotadas e faltam.
+     */
+    private fun note(pkg: String, installed: Boolean) = synchronized(this) {
+        val old = prefs.getStringSet("pkgs", emptySet()).orEmpty()
+        prefs.edit().putStringSet("pkgs", if (installed) old + pkg else old - pkg).commit()
+    }
+
+    private suspend fun reinstallMissing() {
+        val present = (extFiles(dir) + extFiles(adultDir)).mapTo(HashSet()) { it.nameWithoutExtension }
+        present.forEach { note(it, true) }
+        val missing = prefs.getStringSet("pkgs", emptySet()).orEmpty() - present
+        for (pkg in missing) {
+            // fora do repositório ou +18 com o modo desligado: continua anotada e tenta de novo na próxima abertura
+            val ext = _available.value.firstOrNull { it.pkg == pkg } ?: continue
+            if (ext.adult && !adultMode) continue
+            runCatching { install(ext) }.onFailure { Log.w(TAG, "Não consegui reinstalar $pkg", it) }
+        }
     }
 
     /** Quantas extensões +18 estão instaladas (mesmo com o modo desligado, quando não aparecem). */
@@ -313,6 +335,7 @@ class ExtensionManager(private val context: Context, private val network: Networ
                 tmp.copyTo(target, overwrite = true)
                 // Android 14+ exige que o código carregado seja somente leitura
                 target.setReadOnly()
+                note(ext.pkg, true)
                 val loaded = loadFile(target, adult)
                 rememberAdultSources(loaded)
                 _installed.value = (_installed.value.filter { it.pkg != ext.pkg } + loaded).sortedBy { it.name.lowercase() }
@@ -325,6 +348,7 @@ class ExtensionManager(private val context: Context, private val network: Networ
 
     fun uninstall(pkg: String) {
         deleteFiles(pkg)
+        note(pkg, false)
         _installed.value = _installed.value.filter { it.pkg != pkg }
     }
 
@@ -332,7 +356,7 @@ class ExtensionManager(private val context: Context, private val network: Networ
     fun uninstallAllAdult() {
         scope.launch(Dispatchers.IO) {
             lock.withLock {
-                adultDir.listFiles().orEmpty().forEach { it.setWritable(true); it.delete() }
+                adultDir.listFiles().orEmpty().forEach { it.setWritable(true); it.delete(); note(it.nameWithoutExtension, false) }
                 _installed.value = _installed.value.filter { !it.adult }
             }
         }

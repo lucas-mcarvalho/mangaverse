@@ -9,6 +9,7 @@ import { ZoomableCover } from '../components/CoverViewer'
 import { useToast } from '../components/Toast'
 import { Badge, EmptyState, ErrorState, PageLoader, Spinner } from '../components/ui'
 import { groupByVolume } from '../lib/chapters'
+import { NextReleaseRow } from '../components/NextReleaseRow'
 import { cx, formatDate, languageLabel, publicationLabel, typeLabel } from '../lib/format'
 
 export default function RemoteTitlePage() {
@@ -48,6 +49,7 @@ export default function RemoteTitlePage() {
 
   const chapters = useMemo(() => (data?.chapters ?? []).filter((c) => (lang === 'all' || c.language === lang) && matchesChapter(c, controls.query)), [data, lang, controls.query])
   const languages = useMemo(() => Array.from(new Set((data?.chapters ?? []).map((c) => c.language).filter(Boolean))) as string[], [data])
+  const forecastChapters = useMemo(() => (data?.chapters ?? []).filter((c) => lang === 'all' || c.language === lang), [data, lang])
 
   if (isLoading) return <PageLoader />
   if (error || !data) return <ErrorState message={errorMessage(error)} onRetry={refetch} />
@@ -72,6 +74,7 @@ export default function RemoteTitlePage() {
             {d.artists.length > 0 && <><dt className="text-zinc-500">Arte</dt><dd>{d.artists.join(', ')}</dd></>}
             {d.publisher && <><dt className="text-zinc-500">Editora</dt><dd>{d.publisher}</dd></>}
             {d.languages.length > 0 && <><dt className="text-zinc-500">Idiomas</dt><dd className="line-clamp-2">{d.languages.map(languageLabel).join(', ')}</dd></>}
+            <NextReleaseRow chapters={forecastChapters} status={d.status} comic={d.type === 'COMIC'} />
           </dl>
           <div className="flex flex-wrap gap-2 pt-1">
             {data.libraryContentId ? (
@@ -127,7 +130,7 @@ export default function RemoteTitlePage() {
                   {c.readable ? (
                     <button className="btn-secondary px-2.5 py-1.5" disabled={read.isPending} onClick={() => read.mutate(c)}><BookOpen className="h-4 w-4" /> Ler</button>
                   ) : c.externalUrl ? (
-                    <a className="btn-ghost px-2.5 py-1.5" href={c.externalUrl} target="_blank" rel="noreferrer noopener"><ExternalLink className="h-4 w-4" /> Site oficial</a>
+                    <Badge tone="amber" className="whitespace-nowrap">Sem páginas nesta fonte</Badge>
                   ) : <Badge>Metadados</Badge>}
                 </li>
               ))}

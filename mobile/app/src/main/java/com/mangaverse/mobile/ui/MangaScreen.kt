@@ -85,6 +85,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.SavedStateHandle
+import com.mangaverse.mobile.MainActivity
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -99,7 +103,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,6 +116,7 @@ import com.mangaverse.mobile.data.Chapter
 import com.mangaverse.mobile.data.CoverModel
 import com.mangaverse.mobile.data.DownloadTask
 import com.mangaverse.mobile.data.Manga
+import com.mangaverse.mobile.data.ReleaseForecast
 import com.mangaverse.mobile.data.STATUS_LABEL
 import com.mangaverse.mobile.data.readingOrder
 import com.mangaverse.mobile.data.refreshManga
@@ -116,10 +124,12 @@ import com.mangaverse.mobile.ext.ExtensionManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.launch
 import java.text.DateFormat
+import java.time.format.DateTimeFormatter
 import java.util.Date
+import java.util.Locale
 
 @Composable
-fun MangaScreen(mangaId: Long) {
+fun MangaScreen(mangaId: Long, handle: SavedStateHandle) {
     val app = LocalContext.current.app
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
@@ -155,7 +165,7 @@ fun MangaScreen(mangaId: Long) {
         scope.launch {
             try {
                 val added = refreshManga(app, m, details)
-                if (added > 0 && chapters?.isNotEmpty() == true) snackbar.showSnackbar("$added capítulo(s) novo(s)")
+                if (added > 0 && !chapters.isNullOrEmpty()) snackbar.showSnackbar("$added capítulo(s) novo(s)")
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.friendly()
@@ -174,13 +184,18 @@ fun MangaScreen(mangaId: Long) {
         if (!m.initialized || chapters.isEmpty()) refresh(details = true)
     }
 
+    // capítulos novos já vistos aqui não viram notificação
+    LaunchedEffect(mangaId, chapters) { app.notifications.seen(mangaId) }
+
     val m = manga
-    if (m == null) {
+    // espera também os capítulos: com a lista ainda vazia, a posição da rolagem guardada se perderia (voltava ao topo)
+    if (m == null || chapters == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AccentLight) }
         return
     }
-    val list = chapters.orEmpty()
+    val list = chapters
     val ordered = remember(list) { readingOrder(list) }
+    val forecast = remember(list, m.status) { ReleaseForecast.forecast(list, m.status) }
     val shown = remember(ordered, newestFirst, chapterQuery) {
         matchChapters(if (newestFirst) ordered.asReversed() else ordered, chapterQuery)
     }
@@ -189,7 +204,24 @@ fun MangaScreen(mangaId: Long) {
     // posição do cabeçalho "N capítulo(s)": os itens antes dele variam (aviso, erro, carregando…)
     val chaptersHeadIndex = 3 + listOf(externals.isNotEmpty(), source == null, refreshing, error != null).count { it }
     // ao digitar na busca de capítulo, sobe a lista até ela para os resultados aparecerem acima do teclado
-    LaunchedEffect(chapterQuery) { if (chapterQuery.isNotBlank()) listState.animateScrollToItem(chaptersHeadIndex) }
+    var scrolledQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(chapterQuery) {
+        if (chapterQuery == scrolledQuery) return@LaunchedEffect // só voltou para a tela: não mexe na posição
+        scrolledQuery = chapterQuery
+        if (chapterQuery.isNotBlank()) listState.animateScrollToItem(chaptersHeadIndex)
+    }
+    // voltando do leitor: fica exatamente onde estava; se o último capítulo lido não está à vista, vai até ele
+    LaunchedEffect(Unit) {
+        val last = handle.remove<Long>(MainActivity.LAST_CHAPTER) ?: return@LaunchedEffect
+        val position = shown.indexOfFirst { it.id == last }
+        if (position < 0) return@LaunchedEffect
+        val info = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount > 0 }
+        val visible = info.visibleItemsInfo.any { it.key == last && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+        if (!visible) {
+            val index = info.totalItemsCount - shown.size + position
+            listState.scrollToItem(index, -(info.viewportEndOffset - info.viewportStartOffset) / 3)
+        }
+    }
     val queued = remember(queue) { queue.associateBy { it.chapterId } }
     val selecting = selected.isNotEmpty()
 
@@ -256,7 +288,7 @@ fun MangaScreen(mangaId: Long) {
     ) { pad ->
         // imePadding: com o teclado aberto (busca de capítulo), a lista encolhe e o campo e os resultados ficam visíveis
         LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "header") { Header(m, source?.name ?: app.extensions.sourceName(m.source), source?.lang, onCoverClick = { coverOpen = true }) }
+            item(key = "header") { Header(m, source?.name ?: app.extensions.sourceName(m.source), source?.lang, forecast, onCoverClick = { coverOpen = true }) }
             item(key = "actions") {
                 Actions(
                     m, ordered,
@@ -354,7 +386,7 @@ private fun ExternalDialog(c: Chapter, url: String, title: String, onSearch: () 
 private fun Set<Long>.toggle(id: Long) = if (id in this) this - id else this + id
 
 @Composable
-private fun Header(m: Manga, sourceName: String, lang: String?, onCoverClick: () -> Unit) {
+private fun Header(m: Manga, sourceName: String, lang: String?, forecast: ReleaseForecast.Result?, onCoverClick: () -> Unit) {
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Surface2, Canvas))))
         Row(Modifier.padding(16.dp)) {
@@ -375,6 +407,7 @@ private fun Header(m: Manga, sourceName: String, lang: String?, onCoverClick: ()
                 val people = listOfNotNull(m.author, m.artist?.takeIf { it != m.author }).filter { it.isNotBlank() }
                 if (people.isNotEmpty()) Text(people.joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 2)
                 STATUS_LABEL[m.status]?.let { Text(it, color = Muted, fontSize = 13.sp) }
+                forecast?.let { NextRelease(it) }
                 Text(sourceName + (lang?.let { " · ${ExtensionManager.langName(it)}" } ?: ""), color = AccentLight, fontSize = 13.sp)
             }
         }
@@ -414,6 +447,28 @@ private fun Actions(m: Manga, ordered: List<Chapter>, onFavorite: () -> Unit, on
             Button({ onRead(ordered.first()) }, Modifier.weight(1.3f)) { Text("Ler de novo", maxLines = 1) }
         }
     }
+}
+
+/** Previsão do próximo capítulo (estimada pelo ritmo dos últimos lançamentos: as fontes não dão a data). */
+@Composable
+private fun NextRelease(f: ReleaseForecast.Result) {
+    val formatter = remember { DateTimeFormatter.ofPattern("EEE, d 'de' MMM", Locale.forLanguageTag("pt-BR")) }
+    val day = when (f.daysUntil) {
+        0L -> "hoje"
+        1L -> "amanhã"
+        else -> f.date.format(formatter)
+    }
+    Text(
+        buildAnnotatedString {
+            if (f.late) withStyle(SpanStyle(color = Color(0xFFFCD34D))) { append("Próximo cap. atrasado: a previsão era $day") }
+            else {
+                append("Próximo cap.: ")
+                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) { append(day) }
+            }
+            append(" · ${ReleaseForecast.cadenceLabel(f.intervalDays)}")
+        },
+        color = Muted, fontSize = 13.sp, lineHeight = 17.sp,
+    )
 }
 
 private fun Chapter.shortName(): String = if (number >= 0) "Cap. ${if (number % 1f == 0f) number.toInt().toString() else number.toString()}" else name

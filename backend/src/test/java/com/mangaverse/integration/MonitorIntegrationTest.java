@@ -53,6 +53,22 @@ class MonitorIntegrationTest extends IntegrationTestBase {
     }
 
     @Test
+    void favoritingTurnsOnNewChapterAlerts() {
+        fake.chapters.add(FakeProvider.chapter("c1", "1"));
+        LibraryEntry entry = library.add(admin(), new LibraryService.AddRequest("mangadex", "fav", null, null, null, null, null));
+        assertThat(monitor.runAll().contentsChecked()).isZero();
+
+        assertThat(library.update(admin(), entry.getId(), new LibraryService.UpdateRequest(null, true, null, null, null, null)).isMonitored()).isTrue();
+        fake.chapters.add(FakeProvider.chapter("c2", "2"));
+        assertThat(monitor.runAll().newChapters()).isEqualTo(1);
+        assertThat(history.countBySeenFalse()).isEqualTo(1);
+
+        // quem desliga o monitoramento de um favorito não o vê religar sozinho
+        library.update(admin(), entry.getId(), new LibraryService.UpdateRequest(null, null, false, null, null, null));
+        assertThat(library.update(admin(), entry.getId(), new LibraryService.UpdateRequest(null, true, null, null, null, null)).isMonitored()).isFalse();
+    }
+
+    @Test
     void autoDownloadQueuesOnlyWhenEnabledGloballyAndPerTitle() {
         fake.chapters.add(FakeProvider.chapter("c1", "1"));
         LibraryEntry entry = library.add(admin(), new LibraryService.AddRequest("mangadex", "auto", null, null, true, true, null));

@@ -20,7 +20,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -44,6 +47,8 @@ import com.mangaverse.mobile.ui.MangaTheme
 import com.mangaverse.mobile.ui.Nav
 import com.mangaverse.mobile.ui.SourceScreen
 import com.mangaverse.mobile.ui.WebViewScreen
+import com.mangaverse.mobile.ui.WelcomeBackDialog
+import com.mangaverse.mobile.ui.rememberRestoreBackup
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -77,7 +82,7 @@ class MainActivity : ComponentActivity() {
                         popExitTransition = { fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { it / 7 } },
                     ) {
                         composable("home") { HomeScreen() }
-                        composable("manga/{id}", listOf(long("id"))) { MangaScreen(it.arguments!!.getLong("id")) }
+                        composable("manga/{id}", listOf(long("id"))) { MangaScreen(it.arguments!!.getLong("id"), it.savedStateHandle) }
                         composable("hunt/{id}", listOf(long("id"))) { SourceHuntScreen(it.arguments!!.getLong("id")) }
                         composable(
                             "source/{id}?listing={listing}&genre={genre}",
@@ -108,6 +113,8 @@ class MainActivity : ComponentActivity() {
                             WebViewScreen(it.arguments!!.getString("url").orEmpty(), it.arguments!!.getLong("source"))
                         }
                         composable("read/{id}", listOf(long("id"))) { e ->
+                            // ao sair, a página do título volta para este capítulo (vale também se trocou de capítulo lendo)
+                            LaunchedEffect(e) { controller.previousBackStackEntry?.savedStateHandle?.set(LAST_CHAPTER, e.arguments!!.getLong("id")) }
                             ReaderScreen(
                                 e.arguments!!.getLong("id"), onBack = { controller.popBackStack() },
                                 // trocar de capítulo substitui o leitor atual: "voltar" sai do leitor
@@ -116,10 +123,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     UpdatePrompt()
-                    // primeira abertura: mostra o guia do app (fica também no Nori do Início e em Ajustes → Guia do app)
-                    LaunchedEffect(Unit) {
-                        if (savedInstanceState == null && GuidePrefs.takeFirstOpen(this@MainActivity)) nav.guide()
-                    }
+                    // primeira abertura: boas-vindas e o guia do app (fica também no Nori do Início e em Ajustes → Guia do app)
+                    var welcome by rememberSaveable { mutableStateOf(savedInstanceState == null && GuidePrefs.takeFirstOpen(this@MainActivity)) }
+                    // antes do guia: quem apagou o app e instalou de novo recupera os dados
+                    val restore = rememberRestoreBackup()
+                    if (welcome) WelcomeBackDialog(onRestore = restore, onStartFresh = { welcome = false; nav.guide() })
                     val open by pendingOpen.collectAsState()
                     LaunchedEffect(open) {
                         val i = open ?: return@LaunchedEffect
@@ -129,6 +137,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // celulares que barram o trabalho em segundo plano: procura capítulos novos ao abrir, se já passou da hora
+        app.notifications.checkNow(force = false)
+        // avisos que ficaram para trás numa procura interrompida
+        app.scope.launch { app.notifications.notifyPending() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        app.scope.launch { app.backup.autoSave() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -165,6 +186,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Último capítulo aberto no leitor, guardado na tela de onde ele foi aberto. */
+        const val LAST_CHAPTER = "last_chapter"
         const val EXTRA_MANGA = "open_manga"
         const val EXTRA_LIBRARY = "open_library"
         const val EXTRA_UPDATE = "open_update"

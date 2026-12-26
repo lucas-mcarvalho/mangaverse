@@ -78,7 +78,7 @@ data class SourceEval(
 }
 
 /** Banco local (SQLite). Cada escrita incrementa [changes], que as telas observam para recarregar. */
-class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4) {
+class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 5) {
 
     private val _changes = MutableStateFlow(0)
     val changes: StateFlow<Int> = _changes
@@ -101,7 +101,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4)
                 url TEXT NOT NULL, name TEXT NOT NULL, scanlator TEXT, number REAL NOT NULL DEFAULT -1, date_upload INTEGER NOT NULL DEFAULT 0,
                 source_order INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0, last_page INTEGER NOT NULL DEFAULT 0,
                 page_count INTEGER NOT NULL DEFAULT 0, last_read INTEGER NOT NULL DEFAULT 0, date_fetch INTEGER NOT NULL DEFAULT 0,
-                memo TEXT, UNIQUE(manga_id, url))""",
+                memo TEXT, notify INTEGER NOT NULL DEFAULT 0, UNIQUE(manga_id, url))""",
         )
         db.execSQL("CREATE INDEX ix_chapter_manga ON chapter(manga_id)")
         db.execSQL("CREATE INDEX ix_chapter_last_read ON chapter(last_read)")
@@ -139,6 +139,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4)
         }
         if (oldVersion < 3) createSourceEval(db) // caçador de fontes
         if (oldVersion < 4) createTitleRating(db) // filtro +18 por título
+        // capítulo novo que ainda não virou notificação (fica marcado até o aviso sair de verdade)
+        if (oldVersion < 5) db.execSQL("ALTER TABLE chapter ADD COLUMN notify INTEGER NOT NULL DEFAULT 0")
     }
 
     /** Vereditos +18 já conhecidos dos títulos [urls] da fonte (url → adulto). */
@@ -256,22 +258,32 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4)
 
     /**
      * Sincroniza com a lista da fonte: insere os novos, atualiza nome/número e remove os que sumiram.
-     * Devolve quantos capítulos são novos.
+     * Devolve quantos capítulos são novos. Num título da biblioteca, os novos ficam marcados para virar notificação
+     * ([pendingNews]), menos na primeira carga e quando é só outra versão de um número que já existia.
      */
     suspend fun syncChapters(mangaId: Long, remote: List<SChapter>): Int = io {
         var added = 0
         beginTransaction()
         try {
-            val existing = rawQuery("SELECT id, url FROM chapter WHERE manga_id = ?", arrayOf(mangaId.toString()))
-                .use { c -> c.list { it.string("url") to it.long("id") } }.toMap()
+            val numbers = HashSet<Float>()
+            val existing = rawQuery("SELECT id, url, number FROM chapter WHERE manga_id = ?", arrayOf(mangaId.toString())).use { c ->
+                c.list {
+                    numbers += it.getFloat(it.getColumnIndexOrThrow("number"))
+                    it.string("url") to it.long("id")
+                }
+            }.toMap()
+            // a fonte falhou e devolveu a lista vazia: não apaga os capítulos (nem o progresso) que já temos
+            if (remote.isEmpty() && existing.isNotEmpty()) return@io 0
+            val announce = existing.isNotEmpty() && getMangaSync(mangaId)?.favorite == true
             val seen = HashSet<String>()
             val now = System.currentTimeMillis()
             remote.forEachIndexed { i, s ->
                 if (!seen.add(s.url)) return@forEachIndexed
+                val number = s.chapter_number.takeIf { it >= 0f } ?: parseNumber(s.name)
                 val values = ContentValues().apply {
                     put("name", s.name.ifBlank { "Capítulo" })
                     put("scanlator", s.scanlator)
-                    put("number", s.chapter_number.takeIf { it >= 0f } ?: parseNumber(s.name))
+                    put("number", number)
                     put("date_upload", s.date_upload)
                     put("source_order", i)
                     put("memo", s.memoString())
@@ -283,6 +295,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4)
                     values.put("manga_id", mangaId)
                     values.put("url", s.url)
                     values.put("date_fetch", now)
+                    if (announce && (number < 0f || number !in numbers)) values.put("notify", 1)
                     insert("chapter", null, values)
                     added++
                 }
@@ -295,6 +308,23 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4)
         }
         changed()
         added
+    }
+
+    /** Capítulos novos da biblioteca (dos últimos 7 dias) que ainda não foram avisados nem lidos. */
+    suspend fun pendingNews(): List<NewChapters> = io {
+        val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        rawQuery(
+            """SELECT c.* FROM chapter c JOIN manga m ON m.id = c.manga_id
+               WHERE c.notify = 1 AND c.read = 0 AND m.favorite = 1 AND c.date_fetch > $since ORDER BY c.manga_id, c.source_order""",
+            null,
+        ).use { c -> c.list { chapter(it) } }
+            .groupBy { it.mangaId }
+            .mapNotNull { (id, list) -> getMangaSync(id)?.let { NewChapters(it, list) } }
+    }
+
+    /** Os capítulos novos do título já foram avisados (ou a pessoa abriu a página dele). */
+    suspend fun clearNews(mangaId: Long): Unit = io {
+        update("chapter", ContentValues().apply { put("notify", 0) }, "manga_id = ? AND notify = 1", arrayOf(mangaId.toString()))
     }
 
     suspend fun markRead(ids: Collection<Long>, read: Boolean) = io {
@@ -346,6 +376,74 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 4)
     suspend fun clearHistory(mangaId: Long) = io {
         update("chapter", ContentValues().apply { put("last_read", 0) }, "manga_id = ?", arrayOf(mangaId.toString()))
         changed()
+    }
+
+    // ---------------- backup ----------------
+
+    /** Títulos da biblioteca e os que têm alguma leitura, com todos os capítulos (senão a próxima atualização acharia que são novos). */
+    suspend fun backupManga(): List<BackupManga> = io {
+        queryManga(
+            "favorite = 1 OR id IN (SELECT manga_id FROM chapter WHERE read = 1 OR last_read > 0 OR last_page > 0) ORDER BY id", emptyArray(),
+        ).map { m ->
+            val chapters = rawQuery("SELECT * FROM chapter WHERE manga_id = ? ORDER BY source_order", arrayOf(m.id.toString())).use { c -> c.list { chapter(it) } }
+            BackupManga(
+                m.id, m.source, m.url, m.title, m.author, m.artist, m.description, m.genre, m.status, m.thumbnailUrl, m.favorite, m.initialized, m.dateAdded, m.memo,
+                chapters.map { BackupChapter(it.url, it.name, it.scanlator, it.number, it.dateUpload, it.sourceOrder, it.read, it.lastPage, it.pageCount, it.lastRead, it.memo) },
+            )
+        }
+    }
+
+    /**
+     * Junta o backup com o que já existe no aparelho, sem apagar nada: vale a leitura mais recente de cada capítulo.
+     * Devolve o id de cada título no backup → id local.
+     */
+    suspend fun restoreManga(items: List<BackupManga>): Map<Long, Long> = io {
+        val ids = HashMap<Long, Long>()
+        beginTransaction()
+        try {
+            for (b in items) {
+                val old = queryManga("source = ? AND url = ?", arrayOf(b.source.toString(), b.url)).firstOrNull()
+                val values = ContentValues().apply {
+                    if (old == null || !old.initialized) {
+                        put("title", b.title); put("author", b.author); put("artist", b.artist); put("description", b.description)
+                        put("genre", b.genre); put("status", b.status); put("thumbnail_url", b.thumbnailUrl); put("memo", b.memo)
+                        put("initialized", if (b.initialized) 1 else 0)
+                    }
+                    if (b.favorite && old?.favorite != true) { put("favorite", 1); put("date_added", b.dateAdded) }
+                }
+                val id = if (old == null) {
+                    values.put("source", b.source)
+                    values.put("url", b.url)
+                    insertOrThrow("manga", null, values)
+                } else {
+                    if (values.size() > 0) update("manga", values, "id = ?", arrayOf(old.id.toString()))
+                    old.id
+                }
+                ids[b.id] = id
+                val local = rawQuery("SELECT * FROM chapter WHERE manga_id = ?", arrayOf(id.toString())).use { c -> c.list { chapter(it) } }.associateBy { it.url }
+                for (c in b.chapters) {
+                    val mine = local[c.url]
+                    if (mine == null && local.isNotEmpty()) continue // a lista do aparelho já veio da fonte e é mais nova
+                    val v = ContentValues().apply {
+                        if (mine == null) {
+                            put("manga_id", id); put("url", c.url); put("name", c.name); put("scanlator", c.scanlator); put("number", c.number)
+                            put("date_upload", c.dateUpload); put("source_order", c.order); put("memo", c.memo)
+                        }
+                        if (c.read) put("read", 1)
+                        if (mine == null || c.lastRead > mine.lastRead) {
+                            put("last_page", c.lastPage); put("page_count", c.pageCount); put("last_read", c.lastRead)
+                        }
+                    }
+                    if (mine == null) insertWithOnConflict("chapter", null, v, SQLiteDatabase.CONFLICT_IGNORE)
+                    else if (v.size() > 0) update("chapter", v, "id = ?", arrayOf(mine.id.toString()))
+                }
+            }
+            setTransactionSuccessful()
+        } finally {
+            endTransaction()
+        }
+        changed()
+        ids
     }
 
     // ---------------- caçador de fontes ----------------

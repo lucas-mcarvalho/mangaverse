@@ -10,7 +10,7 @@ import { cx, languageLabel, timeAgo } from '../lib/format'
 import { BrazilianComicsSources } from '../components/BrazilianComicsSources'
 import { useAdultMode } from '../hooks/useAdultMode'
 
-const KEIYOUSHI = 'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json'
+const KEIYOUSHI = 'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json'
 
 const statusTone: Record<string, 'green' | 'red' | 'amber' | 'zinc'> = { ONLINE: 'green', OFFLINE: 'red', ERROR: 'red', NOT_CONFIGURED: 'amber', UNKNOWN: 'zinc' }
 const statusText: Record<string, string> = { ONLINE: 'Online', OFFLINE: 'Indisponível', ERROR: 'Erro', NOT_CONFIGURED: 'Não configurado', UNKNOWN: 'Não verificado' }
@@ -187,7 +187,7 @@ function Stores() {
         </div>
       )}
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (url) add.mutate(url) }}>
-        <input className="input font-mono text-xs" placeholder="https://…/index.min.json" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <input className="input font-mono text-xs" placeholder="https://…/index.json" value={url} onChange={(e) => setUrl(e.target.value)} />
         <button className="btn-secondary shrink-0" disabled={!url || add.isPending}><Plus className="h-4 w-4" /> Adicionar</button>
       </form>
     </div>

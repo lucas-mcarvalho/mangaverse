@@ -99,6 +99,6 @@ mangaverse:
       base-url: ${SUWAYOMI_URL:http://localhost:4567}
       username: ${SUWAYOMI_USERNAME:}
       password: ${SUWAYOMI_PASSWORD:}
-      default-extension-store: ${SUWAYOMI_EXTENSION_STORE:https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json}
+      default-extension-store: ${SUWAYOMI_EXTENSION_STORE:https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json}
       requests-per-second: 5
       max-sources-per-search: ${SUWAYOMI_MAX_SOURCES_PER_SEARCH:16}

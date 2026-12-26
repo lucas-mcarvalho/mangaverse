@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.ViewDay
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.foundation.border
 import android.app.Activity
 import android.content.Context
 import android.view.KeyEvent
@@ -163,6 +166,10 @@ class ReaderPrefs(context: Context) {
     var pageNumber: Boolean
         get() = p.getBoolean("pageNumber", true)
         set(v) = p.edit().putBoolean("pageNumber", v).apply()
+    /** Ler sem as opções na tela. Só muda quando a pessoa pede: as opções nunca somem sozinhas. */
+    var hideControls: Boolean
+        get() = p.getBoolean("hideControls", false)
+        set(v) = p.edit().putBoolean("hideControls", v).apply()
 }
 
 /** Capítulo pronto para leitura: páginas locais (arquivos baixados) ou online ([PageModel]). */
@@ -241,7 +248,15 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
     var tapZones by remember { mutableStateOf(prefs.tapZones) }
     var keepOn by remember { mutableStateOf(prefs.keepOn) }
     var pageNumber by remember { mutableStateOf(prefs.pageNumber) }
-    var ui by remember { mutableStateOf(true) }
+    // opções (barras de cima e de baixo): fixas na tela, ou escondidas até a pessoa pedir de volta
+    var ui by remember { mutableStateOf(!prefs.hideControls) }
+    var topBar by remember { mutableIntStateOf(0) }
+    var bottomBar by remember { mutableIntStateOf(0) }
+    fun showControls(show: Boolean) {
+        ui = show
+        prefs.hideControls = !show
+        notice = if (show) null else "Lendo sem as opções. Para trazê-las de volta, toque no olho ou no meio da tela."
+    }
     var settings by remember { mutableStateOf(false) }
     val total = chapter.pageCount
     val start = if (chapter.chapter.read) 0 else chapter.chapter.lastPage.coerceIn(0, total - 1)
@@ -281,7 +296,6 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (ui) insets.show(WindowInsetsCompat.Type.systemBars()) else insets.hide(WindowInsetsCompat.Type.systemBars())
     }
-    LaunchedEffect(Unit) { delay(2500); ui = false } // começa a ler sem a interface na frente
     DisposableEffect(keepOn) {
         view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
@@ -369,21 +383,15 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
     }
 
     fun onTap(at: Offset, size: IntSize) {
-        if (!tapZones || size.width == 0) { ui = !ui; return }
-        if (mode == Mode.VERTICAL || mode == Mode.PAGED_VERTICAL) {
-            val y = at.y / size.height
-            when {
-                y < .3f -> backward()
-                y > .7f -> forward()
-                else -> ui = !ui
-            }
-        } else {
-            val x = at.x / size.width
-            when {
-                x < .3f -> if (rtl) forward() else backward()
-                x > .7f -> if (rtl) backward() else forward()
-                else -> ui = !ui
-            }
+        // toque nas barras fora dos botões não vira a página
+        if (ui && (at.y < topBar || at.y > size.height - bottomBar)) return
+        if (!tapZones || size.width == 0) { if (!ui) showControls(true); return }
+        val edge = if (ui) .3f else .2f // sem as opções, quase a tela toda serve para trazê-las de volta
+        val along = if (mode == Mode.VERTICAL || mode == Mode.PAGED_VERTICAL) at.y / size.height else at.x / size.width
+        when {
+            along < edge -> if (rtl) forward() else backward()
+            along > 1 - edge -> if (rtl) backward() else forward()
+            !ui -> showControls(true)
         }
     }
 
@@ -411,8 +419,20 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
             Text(
                 if (ended) "Fim" else "${page + 1} / $total", fontSize = 11.sp, color = Color.White.copy(alpha = .85f),
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .55f)).padding(horizontal = 10.dp, vertical = 3.dp),
+                    .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .55f)).clickable { showControls(true) }
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
             )
+        }
+
+        // sem as opções, este botão fica sempre à vista para trazê-las de volta
+        if (!ui) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 12.dp, bottom = 16.dp).size(52.dp)
+                    .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = .6f))
+                    .border(1.dp, Color.White.copy(alpha = .35f), RoundedCornerShape(50))
+                    .clickable(onClickLabel = "Mostrar as opções") { showControls(true) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Visibility, "Mostrar as opções", tint = Color.White) }
         }
 
         // barra superior
@@ -423,7 +443,7 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .9f), Color.Transparent)))
+                Modifier.fillMaxWidth().onSizeChanged { topBar = it.height }.background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .9f), Color.Transparent)))
                     .statusBarsPadding().padding(start = 4.dp, end = 4.dp, bottom = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -455,6 +475,7 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
                         }
                     }
                 }
+                IconButton({ showControls(false) }) { Icon(Icons.Default.VisibilityOff, "Ler sem as opções", tint = Color.White) }
                 IconButton({ settings = true }) { Icon(Icons.Default.Tune, "Ajustes do leitor", tint = Color.White) }
             }
         }
@@ -468,7 +489,7 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         ) {
             var drag by remember { mutableFloatStateOf(-1f) }
             Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f))))
+                Modifier.fillMaxWidth().onSizeChanged { bottomBar = it.height }.background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f))))
                     .navigationBarsPadding().padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 8.dp),
             ) {
                 Text(
@@ -515,13 +536,14 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
                 Option("Fundo") {
                     Background.entries.forEach { b -> Pill(b.label, bg == b) { bg = b; prefs.background = b } }
                 }
+                Toggle("Ler sem as opções na tela", !ui) { showControls(!it) }
                 Toggle("Espaço entre páginas (vertical)", gap) { gap = it; prefs.gap = it }
                 Toggle("Tocar nas bordas para virar a página", tapZones) { tapZones = it; prefs.tapZones = it }
                 Toggle("Virar página com as teclas de volume", volumeKeys) { volumeKeys = it; prefs.volumeKeys = it }
                 Toggle("Manter a tela ligada", keepOn) { keepOn = it; prefs.keepOn = it }
-                Toggle("Mostrar número da página", pageNumber) { pageNumber = it; prefs.pageNumber = it }
+                Toggle("Mostrar número da página sem as opções", pageNumber) { pageNumber = it; prefs.pageNumber = it }
                 Text(
-                    "Gestos: pinça ou toque duplo para zoom · toque no centro mostra/esconde os controles · " +
+                    "Gestos: pinça ou toque duplo para zoom · o olho na barra de cima esconde as opções; o botão flutuante ou um toque no meio da tela as traz de volta · " +
                         when (mode) {
                             Mode.VERTICAL -> "toque em cima/embaixo rola a tela"
                             Mode.PAGED_VERTICAL -> "toque em cima/embaixo troca de página"

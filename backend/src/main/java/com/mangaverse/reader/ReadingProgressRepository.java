@@ -15,9 +15,13 @@ public interface ReadingProgressRepository extends JpaRepository<ReadingProgress
 
     List<ReadingProgress> findByUserIdAndContentId(UUID userId, UUID contentId);
 
+    /** Leituras recentes, sem as dos títulos que a pessoa removeu do histórico depois de ler. */
     @Query("""
             select p from ReadingProgress p join fetch p.chapter c join fetch p.content
-            where p.user.id = :userId order by p.updatedAt desc""")
+            where p.user.id = :userId and not exists (
+                select 1 from LibraryEntry e
+                where e.user = p.user and e.content = p.content and e.historyClearedAt >= p.updatedAt)
+            order by p.updatedAt desc""")
     List<ReadingProgress> findRecent(UUID userId, Pageable pageable);
 
     @Query("""
