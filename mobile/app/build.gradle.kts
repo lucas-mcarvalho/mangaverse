@@ -13,8 +13,8 @@ android {
         applicationId = "com.mangaverse.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "2.10.0"
+        versionCode = 16
+        versionName = "2.11.0"
         // Releases do GitHub onde o app procura as próprias atualizações (o APK vai como anexo da release)
         buildConfigField("String", "UPDATE_REPO", "\"lucas-mcarvalho/mangaverse\"")
     }

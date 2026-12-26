@@ -1,5 +1,19 @@
 # Notas de versão
 
+## 2026-12-26 — O que mudou e capítulos bloqueados pelo site (Android 2.11.0)
+
+### Novidades
+
+- **O que mudou.** Depois de atualizar, o app mostra uma vez uma janela com as novidades da versão (e das que foram
+  puladas). Para rever: Ajustes → O que mudou. Os textos ficam em `ui/WhatsNew.kt`; um teste falha se a versão atual
+  não tiver o seu.
+
+### Correções
+
+- **Capítulo com "HTTP error 403"** (Leitor de Mangás, Mugiwaras Oficial). Esses sites passaram a exigir verificação
+  humana, uma espera com anúncio e uma chave para montar as páginas, que a extensão ainda não consegue obter. Em vez do
+  erro cru, o leitor explica o que houve e oferece **Ler no site** (no navegador do app) ou **Procurar outra fonte**.
+
 ## 2026-12-26 — Avisos de capítulo novo, leitor com opções fixas e backup (web 0.10.0 e Android 2.10.0)
 
 ### Novidades

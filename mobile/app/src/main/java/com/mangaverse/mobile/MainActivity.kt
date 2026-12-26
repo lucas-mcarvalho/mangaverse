@@ -47,6 +47,8 @@ import com.mangaverse.mobile.ui.MangaTheme
 import com.mangaverse.mobile.ui.Nav
 import com.mangaverse.mobile.ui.SourceScreen
 import com.mangaverse.mobile.ui.WebViewScreen
+import com.mangaverse.mobile.ui.WhatsNew
+import com.mangaverse.mobile.ui.WhatsNewDialog
 import com.mangaverse.mobile.ui.WelcomeBackDialog
 import com.mangaverse.mobile.ui.rememberRestoreBackup
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -128,6 +130,9 @@ class MainActivity : ComponentActivity() {
                     // antes do guia: quem apagou o app e instalou de novo recupera os dados
                     val restore = rememberRestoreBackup()
                     if (welcome) WelcomeBackDialog(onRestore = restore, onStartFresh = { welcome = false; nav.guide() })
+                    // depois de atualizar: o que mudou, uma vez só
+                    var news by remember { mutableStateOf(WhatsNew.pending(this@MainActivity)) }
+                    if (!welcome && news.isNotEmpty()) WhatsNewDialog(news) { WhatsNew.markSeen(this@MainActivity); news = emptyList() }
                     val open by pendingOpen.collectAsState()
                     LaunchedEffect(open) {
                         val i = open ?: return@LaunchedEffect

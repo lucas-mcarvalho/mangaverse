@@ -51,11 +51,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mangaverse.mobile.app
 import com.mangaverse.mobile.data.CoverModel
+import eu.kanade.tachiyomi.network.HttpException
 
 /** Estado de uma carga assíncrona com "tentar de novo". */
 class Load<T> {
     var data by mutableStateOf<T?>(null)
     var error by mutableStateOf<String?>(null)
+    /** A exceção por trás de [error], para telas que tratam algum caso à parte. */
+    var cause by mutableStateOf<Throwable?>(null)
     var loading by mutableStateOf(true)
     internal var tick by mutableIntStateOf(0)
     fun reload() { tick++ }
@@ -70,6 +73,7 @@ fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Load<T> {
         try {
             state.data = block()
         } catch (e: Exception) {
+            state.cause = e
             state.error = e.friendly()
         }
         state.loading = false
@@ -188,6 +192,7 @@ fun Throwable.friendly(): String {
     val root = generateSequence(this) { it.cause }.last()
     return when (root) {
         is java.net.UnknownHostException -> "Sem conexão com a internet (ou o site está fora do ar)."
+        is HttpException if root.code == 403 -> "O site recusou o acesso (erro 403). Abra o título no site pelo app ou procure outra fonte."
         is java.net.SocketTimeoutException -> "O site demorou demais para responder."
         else -> (message ?: root.message ?: root.javaClass.simpleName)
     }

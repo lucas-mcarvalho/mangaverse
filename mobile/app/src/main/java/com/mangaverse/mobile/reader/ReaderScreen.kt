@@ -114,6 +114,8 @@ import kotlinx.coroutines.withContext
 import com.mangaverse.mobile.ui.Accent
 import com.mangaverse.mobile.ui.AccentLight
 import com.mangaverse.mobile.ui.ErrorBox
+import com.mangaverse.mobile.ui.LocalNav
+import eu.kanade.tachiyomi.network.HttpException
 import com.mangaverse.mobile.ui.LoadView
 import com.mangaverse.mobile.ui.friendly
 import com.mangaverse.mobile.ui.Muted
@@ -177,6 +179,15 @@ class ReaderChapter(val manga: Manga, val chapter: Chapter, val pages: List<Any>
     val pageCount get() = pages.size
 }
 
+/** O site só mostra o capítulo a quem o abre nele (captcha, espera com anúncio, páginas protegidas): dá para ler em [url]. */
+class SiteCheckException(val url: String, val manga: Manga, sourceName: String, cause: Throwable) :
+    Exception("$sourceName não liberou as páginas para o app. Você pode ler no site, sem sair do MangaVerse (faça a verificação, se aparecer), ou procurar o título em outra fonte e continuar de onde parou.", cause)
+
+/** Acesso negado (ou uma etapa do site não cumprida: 400/401) ou Cloudflare que não passou sozinho: abrir o site no navegador do app pode liberar. */
+private fun needsSiteCheck(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
+    (it as? HttpException)?.code in setOf(400, 401, 403) || "cloudflare" in it.message.orEmpty().lowercase()
+}
+
 suspend fun loadReaderChapter(app: App, chapterId: Long): ReaderChapter {
     val chapter = app.db.getChapter(chapterId) ?: error("Capítulo não encontrado")
     val manga = app.db.getManga(chapter.mangaId) ?: error("Título não encontrado")
@@ -192,6 +203,7 @@ suspend fun loadReaderChapter(app: App, chapterId: Long): ReaderChapter {
             withContext(Dispatchers.IO) { source.getPageList(chapter.toSChapter()) }
         } catch (e: Exception) {
             if (mangaDex) ExternalChapters.lookup(app, listOf(chapter))[chapter.id]?.let { throw ExternalChapterException(it) }
+            if (needsSiteCheck(e)) throw SiteCheckException(runCatching { source.getChapterUrl(chapter.toSChapter()) }.getOrDefault(source.baseUrl), manga, source.name, e)
             throw e
         }
         if (list.isEmpty() && mangaDex) ExternalChapters.lookup(app, listOf(chapter))[chapter.id]?.let { throw ExternalChapterException(it) }
@@ -215,13 +227,28 @@ fun ReaderScreen(chapterId: Long, onBack: () -> Unit, openChapter: (Long) -> Uni
     val app = LocalContext.current.app
     val load = rememberLoad(chapterId) { loadReaderChapter(app, chapterId) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        LoadView(load) { chapter ->
+        val check = load.cause as? SiteCheckException
+        // ao voltar do site, esta tela é refeita e tenta carregar o capítulo de novo sozinha
+        if (load.data == null && load.error != null && check != null) SiteCheckBox(check) { load.reload() }
+        else LoadView(load) { chapter ->
             if (chapter.pages.isEmpty()) ErrorBox("Este capítulo não tem páginas.") { load.reload() }
             else Reader(chapter, onBack, openChapter)
         }
         if (load.data == null) {
             IconButton(onBack, Modifier.statusBarsPadding().padding(4.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White) }
         }
+    }
+}
+
+@Composable
+private fun SiteCheckBox(check: SiteCheckException, onRetry: () -> Unit) {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Capítulo bloqueado pelo site", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center)
+        Text(check.message.orEmpty(), color = Muted, textAlign = TextAlign.Center)
+        Button({ nav.webView(check.url, check.manga.source) }, modifier = Modifier.height(46.dp)) { Text("Ler no site") }
+        Button({ nav.sourceHunt(check.manga.id) }, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = Surface2)) { Text("Procurar outra fonte") }
+        Button(onRetry, colors = ButtonDefaults.buttonColors(contentColor = Color.White, containerColor = Surface2)) { Text("Tentar novamente") }
     }
 }
 
