@@ -1,5 +1,6 @@
 package com.mangaverse.mobile.data
 
+import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -7,13 +8,12 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import com.mangaverse.mobile.App
 import com.mangaverse.mobile.BuildConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -100,20 +100,17 @@ object BackupCodec {
  * Backup da biblioteca, do histórico e dos ajustes. Ao sair do app, uma cópia vai para `Documentos/MangaVerse`, pasta
  * que o Android não apaga ao desinstalar. O app reinstalado não pode ler sozinho esse arquivo (regra do Android), então
  * na primeira abertura ele pergunta e a pessoa aponta o arquivo. Os capítulos baixados não entram.
+ * Não há o que ajustar nem exportar: a única opção nos Ajustes é apagar tudo ([wipe]).
  */
 class BackupManager(private val app: App) {
 
-    data class Status(val savedAt: Long, val error: String?)
     data class Restored(val titles: Int, val readChapters: Int)
 
     // "device": dados deste aparelho/instalação, que não entram em backup nenhum
     private val device = app.getSharedPreferences(DEVICE_PREFS, Context.MODE_PRIVATE)
     private val lock = Mutex()
-    private val _status = MutableStateFlow(Status(device.getLong("backup_at", 0), null))
-    val status: StateFlow<Status> = _status
-
-    /** Se o backup automático funciona neste Android (10+; antes disso a pasta exigiria permissão de armazenamento). */
-    val automatic: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    /** Os dados estão sendo apagados: nada mais é gravado até o Android fechar o app. */
+    private var wiping = false
 
     private fun prefFiles(): List<String> = File(app.applicationInfo.dataDir, "shared_prefs").list().orEmpty()
         .map { it.removeSuffix(".xml") }.filter(::belongsToBackup).sorted()
@@ -126,16 +123,11 @@ class BackupManager(private val app: App) {
         manga = app.db.backupManga(),
     )
 
-    /** Salva uma cópia no lugar escolhido pela pessoa (inclusive Google Drive). */
-    suspend fun export(uri: Uri) = withContext(Dispatchers.IO) {
-        val data = collect()
-        (app.contentResolver.openOutputStream(uri, "wt") ?: error("Não foi possível gravar neste lugar.")).use { BackupCodec.write(data, it) }
-    }
-
-    /** Atualiza a cópia em `Documentos/MangaVerse`, se algo mudou. App vazio não grava nada. */
+    /** Atualiza a cópia em `Documentos/MangaVerse`, se algo mudou. App vazio não grava nada. Antes do Android 10 a pasta exigiria permissão. */
     suspend fun autoSave(): Unit = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext
         lock.withLock {
+            if (wiping) return@withLock
             val tmp = File(app.cacheDir, "backup.tmp")
             try {
                 val data = collect()
@@ -148,12 +140,10 @@ class BackupManager(private val app: App) {
                 // grava antes num temporário: se o Android matar o app no meio, o backup anterior continua inteiro
                 tmp.outputStream().use { BackupCodec.write(data, it) }
                 val uri = current?.takeIf { copyTo(tmp, it) } ?: newFile().also { check(copyTo(tmp, it)) { "sem acesso à pasta Documentos" } }
-                device.edit().putString("backup_uri", uri.toString()).putString("backup_hash", hash).putLong("backup_at", data.createdAt).apply()
-                _status.value = Status(data.createdAt, null)
+                device.edit().putString("backup_uri", uri.toString()).putString("backup_hash", hash).apply()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "Backup automático falhou", e)
-                _status.value = _status.value.copy(error = e.message ?: e.javaClass.simpleName)
             } finally {
                 tmp.delete()
             }
@@ -169,7 +159,7 @@ class BackupManager(private val app: App) {
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
     private fun newFile(): Uri {
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, suggestedName())
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName())
             put(MediaStore.MediaColumns.MIME_TYPE, MIME)
             put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/$FOLDER")
         }
@@ -190,9 +180,47 @@ class BackupManager(private val app: App) {
                 }
                 editor.commit()
             }
+            adopt(uri)
             Restored(data.manga.size, data.manga.sumOf { m -> m.chapters.count { it.read } })
         }
     }
+
+    /**
+     * O arquivo recuperado passa a ser o desta instalação: a pasta fica com um arquivo só, e [wipe] consegue apagá-lo.
+     * Vale só para o que está em `Documentos/MangaVerse`; de outro lugar (Download, Google Drive) o app só lê.
+     */
+    private fun adopt(uri: Uri) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || device.contains("backup_uri")) return
+        runCatching {
+            if (uri.authority != "com.android.externalstorage.documents" || !DocumentsContract.getDocumentId(uri).startsWith("primary:Documents/$FOLDER/")) return
+            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            device.edit().putString("backup_uri", uri.toString()).remove("backup_hash").commit()
+        }.onFailure { Log.w(TAG, "O arquivo recuperado não pôde ser reaproveitado", it) }
+    }
+
+    /**
+     * Apaga tudo: a cópia em `Documentos/MangaVerse` e os dados do app (biblioteca, histórico, ajustes, extensões e
+     * capítulos baixados), como "Limpar dados" nas configurações do Android, que fecha o app em seguida.
+     */
+    suspend fun wipe(): Unit = withContext(Dispatchers.IO) {
+        lock.withLock {
+            wiping = true
+            try {
+                device.getString("backup_uri", null)?.let(Uri::parse)?.let { uri ->
+                    if (exists(uri)) check(delete(uri)) { "A cópia em Documentos/$FOLDER não pôde ser apagada. Nada mais foi apagado." }
+                }
+                check(app.getSystemService(ActivityManager::class.java).clearApplicationUserData()) { "O Android não deixou apagar os dados do app." }
+            } catch (e: Exception) {
+                wiping = false
+                throw e
+            }
+        }
+    }
+
+    private fun delete(uri: Uri): Boolean = runCatching {
+        if (DocumentsContract.isDocumentUri(app, uri)) DocumentsContract.deleteDocument(app.contentResolver, uri)
+        else app.contentResolver.delete(uri, null, null) > 0
+    }.getOrDefault(false)
 
     private fun SharedPreferences.Editor.put(key: String, p: BackupPref) {
         when (p.type) {
@@ -216,13 +244,13 @@ class BackupManager(private val app: App) {
         private const val TAG = "Backup"
         const val DEVICE_PREFS = "device"
         const val FOLDER = "MangaVerse"
-        const val MIME = "application/octet-stream"
+        private const val MIME = "application/octet-stream"
         private val PREFS = setOf("extensions", "notifications", "reader", "theme", "updates", "search", "catalog")
         private val SOURCE_PREFS = Regex("source_-?\\d+")
         /** Mudam sozinhos a toda hora ou só valem nesta instalação. */
         private val VOLATILE = setOf("last_check", "last_result", "notified_version", "asked_permission", "asked_permission_twice")
 
-        fun suggestedName() = "MangaVerse-backup-${LocalDate.now()}.mvbak"
+        private fun fileName() = "MangaVerse-backup-${LocalDate.now()}.mvbak"
     }
 }
 

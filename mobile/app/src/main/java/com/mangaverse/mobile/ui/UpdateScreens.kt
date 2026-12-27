@@ -222,8 +222,6 @@ fun SettingsScreen() {
 
             NotificationSettings()
 
-            BackupSettings()
-
             Text("Conteúdo", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { nav.extensions() }.padding(14.dp),
@@ -237,6 +235,8 @@ fun SettingsScreen() {
                     )
                 }
             }
+
+            WipeDataSettings()
         }
     }
 }
