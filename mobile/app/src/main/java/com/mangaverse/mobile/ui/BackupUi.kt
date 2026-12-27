@@ -7,10 +7,8 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,11 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,49 +111,53 @@ fun WelcomeBackDialog(onRestore: () -> Unit, onStartFresh: () -> Unit) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Ajustes → Dados: apaga tudo, inclusive a cópia em Documentos/MangaVerse, depois de confirmar. */
 @Composable
-fun BackupSettings() {
+fun WipeDataSettings() {
     val app = LocalContext.current.app
     val scope = rememberCoroutineScope()
-    val status by app.backup.status.collectAsState()
-    var message by remember { mutableStateOf<String?>(null) }
-    val restore = rememberRestoreBackup()
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupManager.MIME)) { uri ->
-        if (uri != null) scope.launch {
-            message = try {
-                app.backup.export(uri)
-                "Cópia salva."
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                "Não deu para salvar: ${e.friendly()}"
+    var asking by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Text("Dados", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { error = null; asking = true }.padding(14.dp),
+    ) {
+        Text("Apagar todos os dados", color = Danger, fontWeight = FontWeight.SemiBold)
+        Text("Deixa o app como recém-instalado.", color = Muted, fontSize = 12.sp)
+    }
+    if (asking) AlertDialog(
+        onDismissRequest = { if (!working) asking = false },
+        title = { Text("Apagar todos os dados?") },
+        text = {
+            Column {
+                Text(
+                    "A biblioteca, o histórico, os ajustes, as extensões, os capítulos baixados e a cópia em " +
+                        "Documentos/${BackupManager.FOLDER} serão apagados. Não dá para desfazer. O app vai fechar.",
+                )
+                error?.let { Text(it, color = Danger, modifier = Modifier.padding(top = 10.dp)) }
             }
-        }
-    }
-    Text("Backup", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface2).padding(14.dp)) {
-        Text("Biblioteca, histórico e ajustes", fontWeight = FontWeight.SemiBold)
-        Text(
-            if (app.backup.automatic) {
-                "Ao sair do app, uma cópia é salva em Documentos/${BackupManager.FOLDER}. Ela continua no celular se você apagar o app: " +
-                    "ao instalar de novo, toque em Recuperar. Os capítulos baixados não entram."
-            } else {
-                "Neste Android a cópia não é automática. Use “Salvar uma cópia” antes de apagar o app. Os capítulos baixados não entram."
-            },
-            color = Muted, fontSize = 12.sp,
-        )
-        if (app.backup.automatic) Text(
-            if (status.savedAt > 0) "Última cópia: ${dateTime(status.savedAt)}" else "Ainda não há cópia: ela é criada quando houver algo na biblioteca ou no histórico.",
-            fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
-        )
-        status.error?.let { Text("A última cópia automática falhou: $it", color = Color(0xFFF87171), fontSize = 12.sp) }
-        message?.let { Text(it, color = AccentLight, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ create.launch(BackupManager.suggestedName()) }) { Text("Salvar uma cópia") }
-            OutlinedButton(restore) { Text("Recuperar backup") }
-        }
-    }
+        },
+        confirmButton = {
+            TextButton({
+                working = true
+                error = null
+                scope.launch {
+                    try {
+                        app.backup.wipe() // dando certo, o Android fecha o app
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.friendly()
+                        working = false
+                    }
+                }
+            }, enabled = !working) { Text(if (working) "Apagando…" else "Apagar tudo", color = Danger) }
+        },
+        dismissButton = { TextButton({ asking = false }, enabled = !working) { Text("Cancelar") } },
+    )
 }
+
+private val Danger = Color(0xFFF87171)
 
 internal fun dateTime(at: Long): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(at))

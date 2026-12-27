@@ -30,6 +30,13 @@ class VersionNotes(val version: String, val items: List<String>)
 object WhatsNew {
     val versions = listOf(
         VersionNotes(
+            "2.13.0",
+            listOf(
+                "A biblioteca, o histórico e os ajustes continuam salvos sozinhos na pasta Documentos/MangaVerse. As opções de salvar uma cópia e recuperar saíram dos Ajustes: se você reinstalar o app, ele pergunta na primeira abertura se quer os dados de volta.",
+                "Ajustes → Dados → Apagar todos os dados: deixa o app como recém-instalado e apaga também a cópia da pasta.",
+            ),
+        ),
+        VersionNotes(
             "2.12.0",
             listOf(
                 "Mugiwaras Oficial, Leitor de Mangás e outros sites que bloqueiam apps: o capítulo agora abre dentro do leitor, na página do próprio site, com os anúncios dele. Título, capítulo anterior e próximo, histórico e “lido” funcionam como nos outros.",

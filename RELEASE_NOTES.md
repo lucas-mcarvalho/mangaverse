@@ -1,5 +1,23 @@
 # Notas de versão
 
+## 2026-12-27 — Dados numa pasta, sem exportar, e apagar tudo (Android 2.13.0)
+
+### Novidades
+
+- **Apagar todos os dados** (Ajustes → Dados). Apaga a biblioteca, o histórico, os ajustes, as extensões, os capítulos
+  baixados e a cópia em `Documentos/MangaVerse`, e fecha o app. Pede confirmação e não dá para desfazer.
+
+### Mudanças
+
+- **Saíram "Salvar uma cópia" e "Recuperar backup".** O app continua gravando os dados sozinho em `Documentos/MangaVerse`.
+  A pergunta sobre recuperar aparece só na primeira abertura depois de instalar.
+- O arquivo recuperado passa a ser o da instalação nova, em vez de o app criar outro ao lado.
+
+### Bom saber
+
+- Uma cópia de uma instalação anterior que não foi recuperada continua na pasta: o Android só deixa apagá-la pelo
+  gerenciador de arquivos.
+
 ## 2026-12-26 — Sites que bloqueiam apps abrem dentro do leitor (Android 2.12.0)
 
 ### Novidades

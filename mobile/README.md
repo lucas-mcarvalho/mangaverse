@@ -167,16 +167,18 @@ procura interrompida pelo Android não perde nada. Se os avisos não chegam, con
 notificações, a **economia de bateria** (alguns celulares barram o trabalho em segundo plano) e o resultado da última
 procura. **Procurar agora** testa na hora.
 
-## Backup
+## Dados do app
 
 Ao sair do app, a biblioteca, o histórico, os capítulos lidos, os ajustes e a lista de extensões vão para
 `Documentos/MangaVerse/MangaVerse-backup-AAAA-MM-DD.mvbak`, que o Android não apaga junto com o app (Android 10+). Depois
 de reinstalar, o app pergunta na primeira abertura se você quer **recuperar**: escolha esse arquivo e ele junta os dados,
 reabre e baixa as extensões de novo. O Android não deixa o app reinstalado ler o arquivo sem essa escolha.
 
-Em **Ajustes → Backup** dá para salvar uma cópia em outro lugar (como o Google Drive) e recuperar a qualquer momento;
-nada do que já está no app é apagado. O arquivo é um JSON compactado (gzip). Capítulos baixados, senhas e tokens de
-fontes ficam de fora. O backup do Google, se estiver ligado no celular, também leva o banco e os ajustes.
+A cópia é automática: não há o que exportar nem configurar. O arquivo é um JSON compactado (gzip). Capítulos baixados,
+senhas e tokens de fontes ficam de fora. O backup do Google, se estiver ligado no celular, também leva o banco e os ajustes.
+
+**Ajustes → Dados → Apagar todos os dados** deixa o app como recém-instalado e apaga também a cópia da pasta. Uma cópia de
+uma instalação anterior que não foi recuperada continua lá: o Android só deixa apagá-la pelo gerenciador de arquivos.
 
 ## Limitações
 

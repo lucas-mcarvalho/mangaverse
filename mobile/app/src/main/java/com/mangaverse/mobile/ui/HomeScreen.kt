@@ -256,13 +256,10 @@ private fun LibraryTab(queueSize: Int) {
             val list = items
             when {
                 list == null -> Unit
-                list.isEmpty() -> {
-                    val restore = rememberRestoreBackup()
-                    EmptyState(
-                        "Sua biblioteca está vazia",
-                        "Procure títulos no Início ou na Pesquisa e toque em “Adicionar à biblioteca”. Já usava o app? Recupere o backup.",
-                    ) { OutlinedButton(restore) { Text("Recuperar backup") } }
-                }
+                list.isEmpty() -> EmptyState(
+                    "Sua biblioteca está vazia",
+                    "Procure títulos no Início ou na Pesquisa e toque em “Adicionar à biblioteca”.",
+                )
                 else -> {
                     ChapterAlertsBlocked()
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
