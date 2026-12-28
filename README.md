@@ -8,7 +8,7 @@ automático de novos capítulos.
 - **Frontend:** React 19 + TypeScript, Vite, Tailwind CSS 4, React Router, TanStack Query, Axios, Lucide
 - **Infra:** Docker Compose com PostgreSQL, backend, frontend (nginx), Suwayomi Server e Byparr
 
-![Dashboard do MangaVerse](docs/screenshots/dashboard.jpg)
+![Início do MangaVerse, com a leitura para continuar e os títulos recentes](docs/screenshots/dashboard.jpg)
 
 ## Telas
 
