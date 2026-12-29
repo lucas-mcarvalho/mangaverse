@@ -1,0 +1,11 @@
+O MangaVerse para Windows usa, entre outros, estes projetos de código aberto:
+
+- AndroidCompat, do Suwayomi-Server (MPL 2.0) - https://github.com/Suwayomi/Suwayomi-Server
+- API de fontes do Mihon/Tachiyomi (Apache 2.0) - https://github.com/mihonapp/mihon
+- dex2jar (Apache 2.0) - https://github.com/ThexXTURBOXx/dex2jar
+- Compose Multiplatform, Kotlin, Skiko (Apache 2.0) - https://github.com/JetBrains/compose-multiplatform
+- Coil, OkHttp, Okio (Apache 2.0), jsoup (MIT), RxJava (Apache 2.0)
+- SQLite (domínio público) e sqlite-jdbc (Apache 2.0)
+- GraalJS (UPL 1.0)
+- Fonte Roboto Condensed (OFL 1.1) - https://github.com/googlefonts/roboto-3-classic
+- Eclipse Temurin 21 (GPL 2.0 com Classpath Exception) - https://adoptium.net; licenças em runtime\legal

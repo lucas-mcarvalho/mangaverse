@@ -32,7 +32,7 @@ automático de novos capítulos.
 2. [Arquitetura](#arquitetura)
 3. [Instalação com Docker (recomendado)](#instalação-com-docker-recomendado)
 4. [Instalação no Arch Linux (sem Docker)](#instalação-no-arch-linux-sem-docker)
-5. [Instalação no Windows](#instalação-no-windows)
+5. [Instalação no Windows](#instalação-no-windows) · [App para Windows, sem servidor](#app-para-windows-sem-servidor)
 6. [Configuração](#configuração)
 7. [Primeiros passos](#primeiros-passos)
 8. [Integrações e limites das fontes](#integrações-e-limites-das-fontes)
@@ -141,6 +141,8 @@ mangaverse/
 │   │   └── …                config, user, settings, dashboard, common
 │   └── src/main/resources/db/migration/   migrations Flyway
 ├── frontend/                React + Vite
+├── mobile/                  app Android (Kotlin + Compose), sem servidor
+├── desktop/                 app para Windows, com as mesmas telas e fontes do app Android
 ├── docs/suwayomi-schema.md  operações GraphQL validadas
 ├── docker-compose.yml
 └── .env.example
@@ -286,6 +288,27 @@ encaminhe `/api` para o backend (o arquivo `frontend/nginx.conf` serve de modelo
 
 Nomes de arquivo são higienizados para serem válidos no Windows (caracteres `<>:"/\|?*` e nomes
 reservados como `CON` são tratados).
+
+---
+
+## App para Windows, sem servidor
+
+`desktop/` é o MangaVerse como programa do Windows 10/11 de 64 bits: um `.exe` só, que não precisa de Docker,
+banco de dados nem do backend acima. Tem as telas do app Android e usa as mesmas extensões Keiyoushi.
+
+1. Baixe o `MangaVerse-<versão>.exe` da release `desktop-v…` em
+   [Releases](https://github.com/lucas-mcarvalho/mangaverse/releases) e abra.
+2. O arquivo não tem assinatura digital: se o Windows avisar, clique em **Mais informações → Executar assim mesmo**.
+3. Instale uma extensão e comece a ler. Para trazer a biblioteca do celular, escolha o arquivo
+   `MangaVerse-backup` da pasta Documentos/MangaVerse dele na primeira abertura.
+
+- **Leitor:** setas, Page Up/Down, roda do mouse e `Ctrl` + roda para o zoom; `F11` para tela cheia, `Esc` para sair dela.
+- **Sites com verificação ou login:** o app abre uma janela do Edge; você faz a verificação e ele usa os cookies dela.
+  Extensões que precisam de um navegador embutido (MangaFire, Blitz Toons, Funktoon) não funcionam no PC.
+- **Dados:** `%LOCALAPPDATA%\MangaVerse` (biblioteca, extensões, capítulos baixados e o programa em `programa`).
+  Para remover tudo, feche o app e apague essa pasta e o `.exe`.
+
+Para compilar: `cd desktop && ./build.sh` (Linux ou WSL com Docker); o resultado fica em `desktop/dist/`.
 
 ---
 
@@ -675,6 +698,8 @@ os provedores são exercitados com respostas HTTP simuladas.
 | Path traversal, Zip Slip, symlinks, SSRF, autenticação e CSRF | `PathGuardTest`, `SecurityAndApiIntegrationTest` |
 
 Frontend: `cd frontend && npm run build` (inclui checagem de tipos `tsc`).
+
+App para Windows: `cd desktop && ./build.sh` (roda os testes e monta o `.exe`; só precisa de Docker).
 
 App Android: `cd mobile && ./gradlew :app:testDebugUnitTest` (nota das fontes e ordem da busca em extensões).
 
