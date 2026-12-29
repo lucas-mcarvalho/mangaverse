@@ -303,7 +303,7 @@ banco de dados nem do backend acima. Tem as telas do app Android e usa as mesmas
    `MangaVerse-backup` da pasta Documentos/MangaVerse dele na primeira abertura.
 
 - **Leitor:** setas, Page Up/Down, roda do mouse e `Ctrl` + roda para o zoom; `F11` para tela cheia, `Esc` para sair dela.
-- **Sites com verificação ou login:** o app abre uma janela do Edge; você faz a verificação e ele usa os cookies dela.
+- **Sites com verificação ou login:** o app abre uma janela do Edge; você faz a verificação, fecha a janela e ele usa os cookies dela.
   Extensões que precisam de um navegador embutido (MangaFire, Blitz Toons, Funktoon) não funcionam no PC.
 - **Dados:** `%LOCALAPPDATA%\MangaVerse` (biblioteca, extensões, capítulos baixados e o programa em `programa`).
   Para remover tudo, feche o app e apague essa pasta e o `.exe`.

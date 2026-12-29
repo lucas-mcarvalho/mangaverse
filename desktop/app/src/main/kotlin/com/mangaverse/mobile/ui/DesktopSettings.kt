@@ -36,6 +36,12 @@ import kotlinx.coroutines.launch
 /** Novidades da versão para PC (tem numeração própria). A cada versão, acrescentar a nova no começo da lista. */
 val DESKTOP_VERSIONS = listOf(
     VersionNotes(
+        "1.0.1",
+        listOf(
+            "A verificação dos sites (captcha) funciona na janela do navegador: antes ela dava erro mesmo feita direito, como no Mugiwaras Oficial.",
+        ),
+    ),
+    VersionNotes(
         "1.0.0",
         listOf(
             "Primeira versão para Windows: as mesmas fontes, a biblioteca e o leitor do app Android, direto no computador, sem servidor.",

@@ -47,13 +47,12 @@ import com.mangaverse.mobile.ui.Canvas
 import com.mangaverse.mobile.ui.LocalNav
 import com.mangaverse.mobile.ui.Muted
 import eu.kanade.tachiyomi.source.online.HttpSource
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-/** Caminho da página de um capítulo, sem domínio, barra final, parâmetros nem âncora: reconhece o mesmo capítulo em outro endereço do site. */
-internal fun chapterPath(url: String): String =
-    url.substringBefore('#').substringBefore('?').substringAfter("://").substringAfter('/', "").trim('/').lowercase()
+private val CHAPTER_IN_TITLE = Regex("""(?:cap[ií]tulo|cap|chapter|ch|epis[oó]dio|ep)\b\.?\s*#?\s*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE)
+
+/** Número do capítulo no título de uma página ("One Piece — Capítulo 1203: …" → 1203), ou `null`. */
+internal fun chapterNumberIn(title: String): Float? = CHAPTER_IN_TITLE.find(title)?.groupValues?.get(1)?.replace(',', '.')?.toFloatOrNull()
 
 /**
  * Lê o capítulo na página do próprio site, para as fontes que não entregam as páginas ao app. No PC o site abre numa janela
@@ -69,14 +68,8 @@ fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -
     var chapter by remember { mutableStateOf(check.chapter) }
     var read by remember { mutableStateOf(check.chapter.read) }
     var ordered by remember { mutableStateOf<List<Chapter>>(emptyList()) }
-    var byPath by remember { mutableStateOf<Map<String, Chapter>>(emptyMap()) }
     var chapterList by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        ordered = readingOrder(app.db.chapters(check.manga.id))
-        byPath = withContext(Dispatchers.Default) {
-            ordered.mapNotNull { c -> runCatching { chapterPath(source!!.getChapterUrl(c.toSChapter())) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { it to c } }.toMap()
-        }
-    }
+    LaunchedEffect(Unit) { ordered = readingOrder(app.db.chapters(check.manga.id)) }
     val index = ordered.indexOfFirst { it.id == chapter.id }
     val prev = if (index > 0) ordered[index - 1] else null
     val next = if (index >= 0) ordered.getOrNull(index + 1) else null
@@ -93,10 +86,11 @@ fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -
     }
     LaunchedEffect(Unit) { shown(check.chapter) }
 
-    val window = rememberSiteWindow(check.url, source?.headers?.get("User-Agent")) { url ->
-        // o site trocou de capítulo pelos botões dele: título, anterior/próximo e histórico acompanham
-        val c = byPath[chapterPath(url)]
-        if (c != null && c.id != chapter.id) {
+    val window = rememberSiteWindow(check.url, source?.headers?.get("User-Agent")) { title ->
+        // o site trocou de capítulo pelos botões dele: o número no título da janela diz para qual; o histórico acompanha
+        val number = chapterNumberIn(title)
+        val c = if (number == null || number == chapter.number) null else ordered.filter { it.number == number }.let { l -> l.firstOrNull { it.scanlator == chapter.scanlator } ?: l.firstOrNull() }
+        if (c != null) {
             chapter = c
             read = c.read
             scope.launch { app.db.getChapter(c.id)?.let { if (chapter.id == it.id) read = it.read } }
@@ -113,7 +107,7 @@ fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -
             Text(check.manga.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp, textAlign = TextAlign.Center)
             Text(chapter.name, color = AccentLight, textAlign = TextAlign.Center)
             Text(
-                window.error ?: if (window.open) {
+                window.error ?: if (window.saving) "Guardando a sessão do site…" else if (window.open) {
                     "${check.sourceName} só mostra este capítulo na página do site, que está aberta na janela do ${window.browser}, com os anúncios e a verificação dele. " +
                         "O histórico acompanha a leitura por lá."
                 } else "${check.sourceName} só mostra este capítulo na página do site. A janela foi fechada.",
@@ -133,7 +127,7 @@ fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -
                 TextButton({ next?.let { openChapter(it.id) } }, enabled = next != null) { Text("Próximo "); Icon(Icons.Default.SkipNext, null) }
             }
             Row {
-                TextButton({ onReopen(chapter.id) }) { Text("Tentar de novo no leitor do app") }
+                TextButton({ scope.launch { window.finish(); onReopen(chapter.id) } }, enabled = !window.saving) { Text("Tentar de novo no leitor do app") }
                 TextButton({ nav.sourceHunt(check.manga.id) }) { Text("Procurar outra fonte") }
             }
         }

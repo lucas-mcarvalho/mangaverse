@@ -101,6 +101,7 @@ fun main() {
     fun quit() {
         saved.write()
         Tray.remove()
+        Browser.quit()
         // a cópia em Documentos é pequena; se travar (pasta na nuvem), não segura o fechamento
         runBlocking { withTimeoutOrNull(8_000) { app.backup.autoSave() } }
         exitProcess(0)
