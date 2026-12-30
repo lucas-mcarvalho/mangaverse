@@ -108,8 +108,12 @@ class Cascade internal constructor(played: Boolean) {
 
 @Composable
 fun rememberCascade(key: String): Cascade {
-    val cascade = remember(key) { Cascade(played = !Cascade.played.add(key) || Motion.reduced) }
-    LaunchedEffect(cascade) { cascade.clock.animateTo(Cascade.END, Motion.linear(Cascade.END.toInt())) }
+    val opening = LocalOpening.current
+    // na abertura do Windows a fileira inteira já entra deslizando: as capas não se animam de novo
+    val sliding = !opening.done && opening.entrance == Entrance.PANELS
+    val cascade = remember(key) { Cascade(played = !Cascade.played.add(key) || Motion.reduced || sliding) }
+    // atrás da abertura ninguém veria: espera ela sair da frente
+    LaunchedEffect(cascade, opening.entering) { if (opening.entering) cascade.clock.animateTo(Cascade.END, Motion.linear(Cascade.END.toInt())) }
     return cascade
 }
 

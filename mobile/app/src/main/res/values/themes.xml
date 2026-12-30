@@ -5,6 +5,15 @@
         <item name="android:statusBarColor">@color/canvas</item>
         <item name="android:navigationBarColor">@color/canvas</item>
     </style>
+    <!-- Primeiro quadro: o ícone no mesmo fundo do app. O MainActivity continua a abertura daqui (ui/Opening.kt). -->
+    <style name="Theme.MangaVerse.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/canvas</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/icon_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.MangaVerse</item>
+        <item name="android:statusBarColor">@color/canvas</item>
+        <item name="android:navigationBarColor">@color/canvas</item>
+    </style>
     <color name="canvas">#0C1019</color>
     <color name="icon_bg">#161D2B</color>
 </resources>

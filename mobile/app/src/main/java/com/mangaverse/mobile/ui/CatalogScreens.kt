@@ -1,5 +1,7 @@
 package com.mangaverse.mobile.ui
 
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.TransformOrigin
@@ -160,10 +162,23 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
     var pickSource by remember { mutableStateOf(false) }
     var genresOpen by remember { mutableStateOf(false) }
     val hidden = remember(installed, settings) { app.extensions.hiddenSourceIds() }
-    val history = rememberQuery(hidden) { app.db.history().filter { it.manga.source !in hidden } }
+    val asked = remember(hidden) { mutableStateOf(false) }
+    val history = rememberQuery(hidden) { try { app.db.history().filter { it.manga.source !in hidden } } finally { asked.value = true } }
+
+    // a abertura sai da frente quando o que está salvo foi desenhado; internet e capas ficam para depois
+    val opening = LocalOpening.current
+    LaunchedEffect(ready, asked.value) {
+        if (opening.done) return@LaunchedEffect
+        opening.library = asked.value
+        opening.sources = ready
+        if (!ready || !asked.value) return@LaunchedEffect
+        withFrameNanos { }
+        opening.ready = true
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
+            modifier = Modifier.enters(opening, 0, Motion.BLOCK_STAGGER),
             title = {
                 Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = main != null) { pickSource = true }) {
                     Masthead()
@@ -187,6 +202,7 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
             main == null -> EmptyState(
                 "Escolha sua primeira fonte",
                 "Instale uma extensão para ver os destaques e lançamentos de um site de mangás. Toque no Nori lá em cima para abrir o guia.",
+                Modifier.homeBlock(opening, 1),
             ) { Button(goToExtensions) { Text("Instalar extensões") } }
             else -> {
                 val force = tick > 0
@@ -199,9 +215,11 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
                 }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
                     item(key = "featured-${main.id}") {
-                        ListingContent(popular, height = 216.dp) { list ->
-                            Spotlight(list.take(8), main.id, onAll = { nav.source(main.id, Listing.POPULAR) }) { manga ->
-                                openRemote(app, nav, main.id, manga, scope)
+                        Box(Modifier.homeBlock(opening, 0)) {
+                            ListingContent(popular, height = 216.dp) { list ->
+                                Spotlight(list.take(8), main.id, onAll = { nav.source(main.id, Listing.POPULAR) }) { manga ->
+                                    openRemote(app, nav, main.id, manga, scope)
+                                }
                             }
                         }
                     }
@@ -209,7 +227,7 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
                     val reading = history.orEmpty().take(12)
                     if (reading.isNotEmpty()) item(key = "reading") {
                         val cascade = rememberCascade("reading")
-                        Section("Continue lendo", onSeeAll = null) {
+                        Section("Continue lendo", onSeeAll = null, block = 1) {
                             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 itemsIndexed(reading, key = { _, it -> it.manga.id }) { i, h ->
                                     TitleCard(
@@ -223,24 +241,24 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
                     }
 
                     if (main.supportsLatest) item(key = "latest-${main.id}") {
-                        MangaRow("Lançamentos recentes", main.name, main, Listing.LATEST, tick)
+                        MangaRow("Lançamentos recentes", main.name, main, Listing.LATEST, tick, block = 2)
                     }
 
                     item(key = "genres-${main.id}") {
-                        GenresSection(main, tick, onOpenAll = { genresOpen = true })
+                        Box(Modifier.homeBlock(opening, 3)) { GenresSection(main, tick, onOpenAll = { genresOpen = true }) }
                     }
 
                     item(key = "popular-${main.id}") {
-                        Section("Populares", subtitle = main.name, onSeeAll = { nav.source(main.id, Listing.POPULAR) }) {
+                        Section("Populares", subtitle = main.name, onSeeAll = { nav.source(main.id, Listing.POPULAR) }, block = 4) {
                             ListingContent(popular) { list -> MangaLazyRow(list.drop(8).ifEmpty { list }, main.id, "popular-${main.id}") }
                         }
                     }
 
-                    others.forEach { s ->
+                    others.forEachIndexed { i, s ->
                         item(key = "other-${s.id}") {
                             MangaRow(
                                 if (s.supportsLatest) "Novidades em ${s.name}" else "Populares em ${s.name}", ExtensionManager.langName(s.lang),
-                                s, if (s.supportsLatest) Listing.LATEST else Listing.POPULAR, tick,
+                                s, if (s.supportsLatest) Listing.LATEST else Listing.POPULAR, tick, block = 5 + i,
                             )
                         }
                     }
@@ -273,9 +291,13 @@ fun CatalogHomeTab(openSearch: () -> Unit, goToExtensions: () -> Unit) {
 }
 
 @Composable
-private fun Section(title: String, subtitle: String? = null, onSeeAll: (() -> Unit)?, content: @Composable () -> Unit) {
-    Column(Modifier.padding(top = 14.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Section(title: String, subtitle: String? = null, onSeeAll: (() -> Unit)?, block: Int? = null, content: @Composable () -> Unit) {
+    // no celular as capas já sobem em cascata: aqui só o título entra com os blocos; no Windows a fileira vem inteira
+    val opening = LocalOpening.current
+    val enter = if (block == null) Modifier else Modifier.homeBlock(opening, block)
+    val whole = opening.entrance == Entrance.PANELS
+    Column((if (whole) enter else Modifier).padding(top = 14.dp)) {
+        Row((if (whole) Modifier else enter).fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, fontFamily = DisplayFace, fontSize = 21.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) Text(subtitle, color = Muted, fontSize = 12.sp, maxLines = 1)
@@ -318,11 +340,11 @@ private fun MangaLazyRow(list: List<SManga>, sourceId: Long, id: String) {
 
 /** Fileira de uma listagem (populares/lançamentos) de uma fonte, com "Ver tudo". */
 @Composable
-private fun MangaRow(title: String, subtitle: String?, source: CatalogueSource, listing: Listing, tick: Int) {
+private fun MangaRow(title: String, subtitle: String?, source: CatalogueSource, listing: Listing, tick: Int, block: Int) {
     val nav = LocalNav.current
     val app = LocalContext.current.app
     val load = rememberLoad(source.id, listing, tick) { CatalogCache.listing(app, source, listing, tick > 0) }
-    Section(title, subtitle, onSeeAll = { nav.source(source.id, listing) }) {
+    Section(title, subtitle, onSeeAll = { nav.source(source.id, listing) }, block = block) {
         ListingContent(load) { list -> MangaLazyRow(list, source.id, "$listing-${source.id}") }
     }
 }

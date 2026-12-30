@@ -1,5 +1,32 @@
 package com.mangaverse.mobile
 
+import androidx.activity.SystemBarStyle
+import androidx.compose.ui.graphics.asComposePath
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.AdaptiveIconDrawable
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import android.util.Log
+import kotlinx.coroutines.delay
+import com.mangaverse.mobile.ui.openingKind
+import com.mangaverse.mobile.ui.nextNotice
+import com.mangaverse.mobile.ui.behindDoors
+import com.mangaverse.mobile.ui.OpeningKind
+import com.mangaverse.mobile.ui.Opening
+import com.mangaverse.mobile.ui.OfflineNotice
+import com.mangaverse.mobile.ui.Notice
+import com.mangaverse.mobile.ui.LocalOpening
+import com.mangaverse.mobile.ui.DoorsOpening
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.lifecycle.withStarted
+import androidx.lifecycle.lifecycleScope
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.splashscreen.SplashScreen
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import com.mangaverse.mobile.ui.MotionHost
 import com.mangaverse.mobile.ui.Motion
 import android.provider.Settings
@@ -65,21 +92,32 @@ class MainActivity : ComponentActivity() {
     /** Intent de uma notificação ainda não tratada (abrir um título, a biblioteca ou a atualização). */
     private val pendingOpen = MutableStateFlow<Intent?>(null)
 
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var askPermission by mutableStateOf(false)
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { askPermission = false }
+
+    /** Onde ficou o ícone da tela de abertura do sistema: a nossa continua dele, no mesmo lugar e tamanho. */
+    private var splashIcon by mutableStateOf<Rect?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        readMotion()
+        // o app é sempre escuro: hora e bateria claras mesmo com o celular no modo claro
+        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         if (savedInstanceState == null) pendingOpen.value = intent
-        askNotificationPermission()
+        val notified = NOTIFICATION_EXTRAS.any(intent::hasExtra)
+        val opening = Opening(openingKind(shownBefore, savedInstanceState != null, notified), Motion.OPENING_INTRO, Motion.OPENING_LIMIT)
+        shownBefore = true
+        askPermission = canAskNotifications()
+        continueFrom(splash, opening)
         setContent {
-            MangaTheme {
+            MangaTheme { CompositionLocalProvider(LocalOpening provides opening) {
                 val controller = rememberNavController()
                 val nav = remember(controller) { Nav(controller) }
                 CompositionLocalProvider(LocalNav provides nav) {
                     val long = { name: String -> navArgument(name) { type = NavType.LongType } }
                     MotionHost(nav) { NavHost(
-                        controller, startDestination = "home",
+                        controller, startDestination = "home", modifier = Modifier.behindDoors(opening),
                         enterTransition = { fadeIn(Motion.fade(Motion.SCREEN)) + slideInHorizontally(Motion.ease(Motion.SCREEN)) { it / 7 } },
                         exitTransition = { fadeOut(Motion.fade()) + slideOutHorizontally(Motion.ease(Motion.SCREEN)) { -it / 16 } },
                         popEnterTransition = { fadeIn(Motion.fade(Motion.SCREEN)) + slideInHorizontally(Motion.ease(Motion.SCREEN)) { -it / 16 } },
@@ -127,30 +165,82 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     } }
-                    UpdatePrompt()
                     // primeira abertura: boas-vindas e o guia do app (fica também no Nori do Início e em Ajustes → Guia do app)
                     var welcome by rememberSaveable { mutableStateOf(savedInstanceState == null && GuidePrefs.takeFirstOpen(this@MainActivity)) }
-                    // antes do guia: quem apagou o app e instalou de novo recupera os dados
-                    val restore = rememberRestoreBackup()
-                    if (welcome) WelcomeBackDialog(onRestore = restore, onStartFresh = { welcome = false; nav.guide() })
                     // depois de atualizar: o que mudou, uma vez só
                     var news by remember { mutableStateOf(WhatsNew.pending(this@MainActivity)) }
-                    if (!welcome && news.isNotEmpty()) WhatsNewDialog(news) { WhatsNew.markSeen(this@MainActivity); news = emptyList() }
+                    val inGuide = controller.currentBackStackEntryAsState().value?.destination?.route == "guide"
+                    val notice = nextNotice(opening.done, welcome, inGuide, news.isNotEmpty(), askPermission)
+                    // antes do guia: quem apagou o app e instalou de novo recupera os dados
+                    val restore = rememberRestoreBackup()
+                    if (notice == Notice.WELCOME) WelcomeBackDialog(onRestore = restore, onStartFresh = { nav.guide(); welcome = false })
+                    if (notice == Notice.NEWS) WhatsNewDialog(news) { WhatsNew.markSeen(this@MainActivity); news = emptyList() }
+                    if (notice == Notice.UPDATE) UpdatePrompt()
+                    LaunchedEffect(notice) {
+                        if (notice != Notice.PERMISSION) return@LaunchedEffect
+                        delay(400) // o guia pode estar abrindo
+                        app.notifications.askedPermission = true
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        OfflineNotice(opening, quiet = notice != Notice.UPDATE)
+                        DoorsOpening(opening, splashIcon, iconMask)
+                    }
+                    // para medir a abertura: `adb logcat -s MangaVerse ActivityTaskManager`
+                    LaunchedEffect(Unit) {
+                        snapshotFlow { opening.ready }.first { it }
+                        reportFullyDrawn()
+                        snapshotFlow { opening.uncovered }.first { it }
+                        Log.i("MangaVerse", "Tela livre (${opening.kind})")
+                    }
                     val open by pendingOpen.collectAsState()
                     LaunchedEffect(open) {
                         val i = open ?: return@LaunchedEffect
                         pendingOpen.value = null
                         handleOpen(i, nav)
+                        // aberto por uma notificação: não espera o Início, só o título entrar na tela
+                        if (opening.kind == OpeningKind.FADE) { withFrameNanos { }; withFrameNanos { }; opening.ready = true }
                     }
                 }
-            }
+            } }
         }
     }
 
+    /** Do Android 12 em diante o sistema recorta o fundo do ícone no formato do aparelho; antes, a biblioteca usa um círculo. */
+    private val iconMask by lazy {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) null
+        else runCatching { AdaptiveIconDrawable(ColorDrawable(0), null).iconMask.asComposePath() }.getOrNull()
+    }
+
+    /** Tira a tela do sistema da frente só depois de saber onde o ícone dela está: uma abertura só, sem emenda. */
+    private fun continueFrom(splash: SplashScreen, opening: Opening) {
+        splash.setOnExitAnimationListener { system ->
+            val icon = runCatching { system.iconView }.getOrNull()
+            if (icon != null && icon.width > 0) {
+                val at = IntArray(2).also(icon::getLocationInWindow)
+                splashIcon = Rect(at[0].toFloat(), at[1].toFloat(), at[0] + icon.width.toFloat(), at[1] + icon.height.toFloat())
+            } else splashIcon = defaultIcon()
+            if (opening.done) system.remove()
+            // um quadro para a nossa logo assumir o lugar da deles
+            else window.decorView.postOnAnimation { window.decorView.postOnAnimation { system.remove() } }
+        }
+        // algum aparelho pode não avisar: a abertura não fica esperando
+        lifecycleScope.launch { withStarted { }; delay(500); if (splashIcon == null) splashIcon = defaultIcon() }
+    }
+
+    private fun defaultIcon(): Rect {
+        val side = 240 * resources.displayMetrics.density
+        val w = window.decorView.width.toFloat()
+        val h = window.decorView.height.toFloat()
+        return Rect((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2)
+    }
+
+    /** Android → Acessibilidade → Remover animações (ou a escala de animação em 0). */
+    private fun readMotion() { Motion.reduced = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+
     override fun onStart() {
         super.onStart()
-        // Android → Acessibilidade → Remover animações (ou a escala de animação em 0)
-        Motion.reduced = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        readMotion()
         // celulares que barram o trabalho em segundo plano: procura capítulos novos ao abrir, se já passou da hora
         app.notifications.checkNow(force = false)
         // avisos que ficaram para trás numa procura interrompida
@@ -179,13 +269,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Android 13+: pede uma vez a permissão de notificações (capítulos novos e versão nova do app). */
-    private fun askNotificationPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || app.notifications.askedPermission) return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        app.notifications.askedPermission = true
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    /** Android 13+: a permissão de notificações (capítulos novos e versão nova do app) é pedida uma vez, depois da abertura. */
+    private fun canAskNotifications() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !app.notifications.askedPermission &&
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (volumePaging && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
@@ -201,5 +287,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_MANGA = "open_manga"
         const val EXTRA_LIBRARY = "open_library"
         const val EXTRA_UPDATE = "open_update"
+        private val NOTIFICATION_EXTRAS = listOf(EXTRA_MANGA, EXTRA_LIBRARY, EXTRA_UPDATE)
+        /** O app já apareceu desde que o processo começou: voltar para ele não tem abertura. */
+        private var shownBefore = false
     }
 }

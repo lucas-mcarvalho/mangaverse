@@ -43,6 +43,26 @@ object Motion {
     const val UNDO = 5000
     const val THEME = 480
 
+    // Abertura
+    /** Depois disso o Nori diz o que está carregando. */
+    const val OPENING_WAIT = 1500
+    /** No celular, entra no app mesmo sem estar tudo pronto. */
+    const val OPENING_LIMIT = 8000
+    /** O ícone cresce até virar a tela. */
+    const val OPENING_GROW = 360
+    /** O mínimo antes de revelar, para o livro ser visto. */
+    const val OPENING_INTRO = 240
+    const val BOOK_CLOSE = 110
+    const val PAGES = 210
+    const val DOORS = 275
+    const val BLOCK_STAGGER = 25
+    /** Aviso que some sozinho. */
+    const val NOTICE = 5000
+
+    // Abertura no Windows
+    const val FLIGHT = 360
+    const val PANEL_STAGGER = 40
+
     val Curve = CubicBezierEasing(.2f, .78f, .22f, 1f)
 
     /** Mola: amortecimento / rigidez. */
@@ -58,6 +78,8 @@ object Motion {
     val Favorite = Bounce(.42f, 420f)
     val Zoom = Bounce(.8f, 260f)
     val Theme = Bounce(.65f, 200f)
+    val Book = Bounce(.55f, 260f)
+    val BookWide = Bounce(.55f, 230f)
     val Tilt = Bounce(.8f, 380f)
 
     /** Animações desligadas no sistema: nada se desloca. Quem lê a opção é o `MainActivity` (no Windows, o `Main.kt`). */

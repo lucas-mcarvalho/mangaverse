@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- só para saber se há rede, sem fazer pedidos -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- o app baixa e instala as próprias atualizações (Releases do GitHub) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
@@ -21,6 +23,7 @@
         android:theme="@style/Theme.MangaVerse">
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.MangaVerse.Starting"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTop"
