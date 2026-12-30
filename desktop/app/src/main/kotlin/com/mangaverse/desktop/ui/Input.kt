@@ -122,6 +122,16 @@ fun animationsOff(): Boolean {
     return asked == true && on.value == 0
 }
 
+private interface WinInet : StdCallLibrary {
+    fun InternetGetConnectedState(flags: IntByReference, reserved: Int): Boolean
+}
+
+/** O Windows não tem nenhuma conexão (não faz pedido nenhum para descobrir). */
+fun offline(): Boolean {
+    val windows = runCatching { !Native.load("wininet", WinInet::class.java).InternetGetConnectedState(IntByReference(), 0) }.getOrNull()
+    return windows ?: runCatching { java.net.NetworkInterface.getNetworkInterfaces().asSequence().none { it.isUp && !it.isLoopback } }.getOrDefault(false)
+}
+
 /** Impede a tela de apagar enquanto a pessoa lê. */
 @Composable
 fun KeepScreenOn(on: Boolean) {

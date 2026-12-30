@@ -2,6 +2,22 @@
 
 package com.mangaverse.desktop
 
+import com.mangaverse.mobile.ui.OpeningStep
+import com.mangaverse.mobile.ui.OpeningKind
+import com.mangaverse.mobile.ui.Opening
+import com.mangaverse.mobile.ui.MangaTheme
+import com.mangaverse.mobile.ui.DoorsOpening
+import com.mangaverse.desktop.ui.desktopOpening
+import com.mangaverse.desktop.ui.FlightOpening
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.ComposeUiTest
@@ -119,13 +135,13 @@ class MotionTest {
         }
     }
 
-    private fun screen(width: Int = 1100, height: Int = 760, block: ComposeUiTest.(() -> Nav) -> Unit) {
+    private fun screen(width: Int = 1100, height: Int = 760, opening: Opening = Opening.none, cover: @Composable () -> Unit = {}, settle: Long = 500, block: ComposeUiTest.(() -> Nav) -> Unit) {
         SwingUtilities.invokeAndWait {
             runDesktopComposeUiTest(width = width, height = height, testTimeout = 90.seconds) {
                 lateinit var nav: Nav
                 mainClock.autoAdvance = false
-                setContent { AppContent(app) { nav = it } }
-                pause(500)
+                setContent { Box(Modifier.fillMaxSize()) { AppContent(app, opening) { nav = it }; cover() } }
+                pause(settle)
                 try { block { nav } } catch (e: Throwable) { photo("falha"); e.printStackTrace(); throw e }
             }
         }
@@ -252,6 +268,80 @@ class MotionTest {
             onRoot().performMouseInput { moveTo(Offset(30f, 450f)); press(); release() }; pause(1500)
             assertTrue(has("Página 1 de 5")); photo("18-volta")
             prefs.guided = false
+        }
+    }
+
+    @Test fun `abertura do Windows - livro voa para a barra e o Inicio se monta`() {
+        library("Abertura", 1).let { b -> runBlocking { app.db.saveProgress(b[0].chapters[0].id, 2, 5, false) } }
+        val opening = desktopOpening()
+        screen(opening = opening, cover = { FlightOpening(opening) { false } }, settle = 16) { _ ->
+            pause(80); photo("abertura-win-1"); pause(120); photo("abertura-win-2")
+            waitFor("a revelação") { opening.step == OpeningStep.REVEAL }
+            pause(120); photo("abertura-win-3"); pause(100); photo("abertura-win-4"); pause(120); photo("abertura-win-5")
+            waitFor("o fim da abertura") { opening.done }
+            pause(100); photo("abertura-win-6")
+            assertTrue(has("Biblioteca"))
+        }
+    }
+
+    @Test fun `abertura do Windows - espera longa, janela pequena e erro no meio`() {
+        library("Abertura", 1)
+        val opening = desktopOpening()
+        SwingUtilities.invokeAndWait {
+            runDesktopComposeUiTest(width = 720, height = 500, testTimeout = 90.seconds) {
+                mainClock.autoAdvance = false
+                var on by mutableStateOf(false)
+                // como no app: a tela só existe depois da preparação
+                setContent { Box(Modifier.fillMaxSize()) { if (on) AppContent(app, opening) { }; FlightOpening(opening) { false } } }
+                pause(1300); assertTrue("ainda sem o Nori", !has("Abrindo sua biblioteca"))
+                pause(700); assertTrue(has("Abrindo sua biblioteca")); photo("abertura-win-espera")
+                pause(9000, step = 64); assertEquals("no Windows não entra sem estar pronto", OpeningStep.WAIT, opening.step)
+                on = true
+                waitFor("a revelação") { opening.step == OpeningStep.REVEAL }
+                pause(1100); assertTrue(opening.done); photo("abertura-win-pequena")
+            }
+        }
+    }
+
+    @Test fun `abertura do celular - do icone as portas`() {
+        library("Abertura", 1).let { b -> runBlocking { app.db.saveProgress(b[0].chapters[0].id, 2, 5, false) } }
+        for ((name, w, h) in listOf(Triple("pe", 420, 860), Triple("deitado", 860, 420))) {
+            val opening = Opening(OpeningKind.BOOK, Motion.OPENING_INTRO, Motion.OPENING_LIMIT)
+            val icon = Rect(w / 2f - 120, h / 2f - 120, w / 2f + 120, h / 2f + 120)
+            screen(w, h, opening, { DoorsOpening(opening, icon) }, settle = 16) { _ ->
+                photo("abertura-$name-0"); pause(96); photo("abertura-$name-1"); pause(112); photo("abertura-$name-2")
+                waitFor("a revelação") { opening.step == OpeningStep.REVEAL }
+                val after = mainClock.currentTime
+                pause(112); photo("abertura-$name-3"); pause(112); photo("abertura-$name-4"); pause(48); photo("abertura-$name-5"); pause(80); photo("abertura-$name-6")
+                waitFor("o fim") { opening.done }
+                assertTrue("revelar leva pouco: ${mainClock.currentTime - after} ms", mainClock.currentTime - after < 1000)
+                photo("abertura-$name-7")
+            }
+        }
+    }
+
+    @Test fun `abertura do celular - limite, fade e movimento reduzido`() {
+        val slow = Opening(OpeningKind.BOOK, Motion.OPENING_INTRO, Motion.OPENING_LIMIT)
+        val faded = Opening(OpeningKind.FADE, Motion.OPENING_INTRO, Motion.OPENING_LIMIT)
+        fun ComposeUiTest.only(o: Opening) = setContent { CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides app) { MangaTheme { DoorsOpening(o, Rect(90f, 310f, 330f, 550f)) } } }
+        SwingUtilities.invokeAndWait {
+            runDesktopComposeUiTest(width = 420, height = 860) {
+                mainClock.autoAdvance = false; only(slow)
+                pause(2000); assertEquals(OpeningStep.WAIT, slow.step); photo("abertura-espera")
+                pause(5500, step = 32); assertEquals(OpeningStep.WAIT, slow.step)
+                pause(1600); assertTrue("8 s: entra assim mesmo", slow.done)
+            }
+            runDesktopComposeUiTest(width = 420, height = 860) {
+                mainClock.autoAdvance = false; only(faded); pause(300)
+                assertEquals("espera o título", OpeningStep.SHOW, faded.step)
+                faded.ready = true; pause(200); assertTrue("fade de 120 ms", faded.done)
+            }
+            Motion.reduced = true
+            val still = Opening(OpeningKind.BOOK, Motion.OPENING_INTRO, Motion.OPENING_LIMIT)
+            runDesktopComposeUiTest(width = 420, height = 860) {
+                mainClock.autoAdvance = false; only(still); pause(300); photo("abertura-reduzida")
+                still.ready = true; pause(200); assertTrue(still.done)
+            }
         }
     }
 

@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val appVersion = "1.0.1"
+val appVersion = "1.1.0"
 val compose = "1.13.0"
 val coil = "3.6.3"
 val okhttp = "5.5.1"
@@ -86,6 +86,10 @@ val edits: Map<String, Edits.() -> Unit> = mapOf(
         swap(".allowHardware(false)", "")
         swap("context.imageLoader", "coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)")
         swap("image.asPainter(context)", "image.asPainter(coil3.PlatformContext.INSTANCE)")
+    },
+    "com/mangaverse/mobile/ui/Network.kt" to {
+        dropImports("android.net.")
+        cut("    val manager = context", "}", "    return com.mangaverse.desktop.ui.offline()\n")
     },
     "com/mangaverse/mobile/ui/CatalogScreens.kt" to {
         // o mouse não arrasta o destaque sozinho

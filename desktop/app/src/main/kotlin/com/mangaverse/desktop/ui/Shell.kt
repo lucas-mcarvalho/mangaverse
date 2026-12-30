@@ -1,5 +1,7 @@
 package com.mangaverse.desktop.ui
 
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onPlaced
@@ -103,8 +105,12 @@ fun SideBar(controller: NavHostController) {
     val spots = remember { mutableStateMapOf<Int, Rect>() }
     val fill = Surface2
     val mark = AccentLight
+    val opening = LocalOpening.current
+    BoxWithConstraints(Modifier.width(92.dp).fillMaxHeight().background(Surface1)) {
+    // janela baixa: os itens se apertam para caberem todos
+    val tight = maxHeight < 660.dp
     Column(
-        Modifier.width(92.dp).fillMaxHeight().background(Surface1).padding(vertical = 14.dp).drawBehind {
+        Modifier.fillMaxSize().padding(vertical = if (tight) 6.dp else 14.dp).enters(opening, last + 1, Motion.BLOCK_STAGGER).drawBehind {
             // posição entre dois itens: as abas e os dois de baixo têm distâncias diferentes
             fun at(v: Float, edge: (Rect) -> Float): Float? {
                 val i = v.coerceIn(0f, HomeTab.entries.size + 1f)
@@ -120,28 +126,34 @@ fun SideBar(controller: NavHostController) {
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        SideBook()
+        Spacer(Modifier.height(if (tight) 4.dp else 12.dp))
         fun spot(i: Int) = Modifier.onPlaced { spots[i] = Rect(it.positionInParent(), it.size.toSize()) }
+        @Composable
+        fun item(i: Int, label: String, icon: ImageVector, badge: Int, onClick: () -> Unit) =
+            SideItem(label, icon, selected == i, badge, tight, spot(i).enters(opening, i, Motion.BLOCK_STAGGER, dx = (-72).dp), onClick)
         HomeTab.entries.forEach { t ->
-            SideItem(t.label, t.icon, selected == t.ordinal, if (t == HomeTab.BROWSE) updates else 0, spot(t.ordinal)) { nav.homeTab(t.name) }
+            item(t.ordinal, t.label, t.icon, if (t == HomeTab.BROWSE) updates else 0) { nav.homeTab(t.name) }
         }
         Spacer(Modifier.weight(1f))
-        SideItem("Downloads", Icons.Default.Download, route == "downloads", queue.size, spot(HomeTab.entries.size)) { if (route != "downloads") nav.downloads() }
-        SideItem("Ajustes", Icons.Default.Settings, route == "settings", 0, spot(HomeTab.entries.size + 1)) { if (route != "settings") nav.settings() }
+        item(HomeTab.entries.size, "Downloads", Icons.Default.Download, queue.size) { if (route != "downloads") nav.downloads() }
+        item(HomeTab.entries.size + 1, "Ajustes", Icons.Default.Settings, 0) { if (route != "settings") nav.settings() }
+    }
     }
 }
 
 @Composable
-private fun SideItem(label: String, icon: ImageVector, selected: Boolean, badge: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun SideItem(label: String, icon: ImageVector, selected: Boolean, badge: Int, tight: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val color by animateColorAsState(if (selected) AccentLight else Muted, Motion.fade(Motion.TAP), label = "Aba")
     val lift = animateFloatAsState(if (selected) 1f else 0f, Motion.TabFront(), label = "Ícone")
     Column(
-        Modifier.padding(horizontal = 8.dp, vertical = 3.dp).then(modifier).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick).padding(vertical = 10.dp),
+        Modifier.padding(horizontal = 8.dp, vertical = if (tight) 1.dp else 3.dp).then(modifier).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(vertical = if (tight) 3.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.graphicsLayer { translationY = -lift.value * 3.dp.toPx() }) { BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, null, tint = color) } }
-        Spacer(Modifier.height(4.dp))
-        Text(label, color = color, fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        Spacer(Modifier.height(if (tight) 1.dp else 4.dp))
+        Text(label, color = color, fontSize = 11.sp, lineHeight = if (tight) 14.sp else TextUnit.Unspecified, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -227,12 +239,15 @@ fun DesktopNavHost(controller: NavHostController, modifier: Modifier) {
                 )
             }
         }
-        UpdatePrompt()
         // primeira abertura: boas-vindas (com a opção de trazer a biblioteca do celular) e o guia
         var welcome by rememberSaveable { mutableStateOf(GuidePrefs.takeFirstOpen(app)) }
-        val restore = rememberRestoreBackup()
-        if (welcome) WelcomeBackDialog(onRestore = restore, onStartFresh = { welcome = false; nav.guide() })
         var news by remember { mutableStateOf(WhatsNew.pending(app)) }
-        if (!welcome && news.isNotEmpty()) WhatsNewDialog(news) { WhatsNew.markSeen(app); news = emptyList() }
+        val opening = LocalOpening.current
+        val notice = nextNotice(opening.done, welcome, currentRoute(controller) == "guide", news.isNotEmpty())
+        val restore = rememberRestoreBackup()
+        if (notice == Notice.WELCOME) WelcomeBackDialog(onRestore = restore, onStartFresh = { nav.guide(); welcome = false })
+        if (notice == Notice.NEWS) WhatsNewDialog(news) { WhatsNew.markSeen(app); news = emptyList() }
+        if (notice == Notice.UPDATE) UpdatePrompt()
+        OfflineNotice(opening, quiet = notice != Notice.UPDATE)
     }
 }
