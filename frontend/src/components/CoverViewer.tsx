@@ -1,16 +1,21 @@
 import { X, ZoomIn } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useCoverLanding } from '../lib/coverFlight'
 import { imageUrl } from '../lib/format'
 import { Cover } from './ui'
 
-/** Capa clicável: abre em tela cheia com zoom. */
-export function ZoomableCover({ src, alt, className }: { src: string | null | undefined; alt: string; className?: string }) {
+const NOWHERE = { current: null }
+
+/** Capa clicável: abre em tela cheia com zoom. Com `landing`, é onde pousa a capa que veio voando da grade. */
+export function ZoomableCover({ src, alt, className, landing }: { src: string | null | undefined; alt: string; className?: string; landing?: boolean }) {
   const [open, setOpen] = useState(false)
+  const spot = useRef<HTMLButtonElement>(null)
+  useCoverLanding(landing ? spot : NOWHERE)
   if (!imageUrl(src)) return <Cover src={src} alt={alt} className={className} />
   return (
     <>
-      <button type="button" className="group relative shrink-0 cursor-zoom-in" onClick={() => setOpen(true)} title="Ver a capa">
+      <button ref={spot} type="button" className="group relative shrink-0 cursor-zoom-in self-start sm:self-auto" onClick={() => setOpen(true)} title="Ver a capa">
         <Cover src={src} alt={alt} className={className} />
         <span className="absolute bottom-2 right-2 rounded-full bg-black/60 p-1.5 text-white opacity-80 transition-opacity group-hover:opacity-100">
           <ZoomIn className="h-4 w-4" />

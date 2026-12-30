@@ -6,6 +6,7 @@ import { api, errorMessage } from '../api/client'
 import type { ContentView, RemoteChapter, RemoteTitleView } from '../api/types'
 import { ChapterControls, matchesChapter, useChapterControls } from '../components/ChapterControls'
 import { ZoomableCover } from '../components/CoverViewer'
+import { Hero } from '../components/Hero'
 import { useToast } from '../components/Toast'
 import { Badge, EmptyState, ErrorState, PageLoader, Spinner } from '../components/ui'
 import { groupByVolume } from '../lib/chapters'
@@ -57,8 +58,8 @@ export default function RemoteTitlePage() {
 
   return (
     <div className="space-y-8">
-      <Hero coverUrl={d.coverUrl}>
-        <ZoomableCover src={d.coverUrl} alt={d.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
+      <Hero coverUrl={d.coverUrl} title={d.title}>
+        <ZoomableCover landing src={d.coverUrl} alt={d.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap gap-1.5">
             {d.type && <Badge tone={d.type === 'COMIC' ? 'blue' : 'accent'}>{typeLabel[d.type]}</Badge>}
@@ -138,17 +139,6 @@ export default function RemoteTitlePage() {
           </div>
         ))}
       </section>
-    </div>
-  )
-}
-
-export function Hero({ coverUrl, children }: { coverUrl: string | null; children: React.ReactNode }) {
-  const bg = coverUrl ? (coverUrl.startsWith('/api/') ? coverUrl : `/api/images?src=${encodeURIComponent(coverUrl)}`) : null
-  return (
-    <div className="relative -mx-4 -mt-6 overflow-hidden px-4 pb-8 pt-8 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-      {bg && <div className="absolute inset-0 scale-110 bg-cover bg-center opacity-25 blur-2xl" style={{ backgroundImage: `url("${bg}")` }} />}
-      <div className="absolute inset-0 bg-gradient-to-b from-ink-900/40 via-ink-900/80 to-ink-900" />
-      <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end">{children}</div>
     </div>
   )
 }

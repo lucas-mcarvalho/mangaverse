@@ -3,6 +3,8 @@
  * aplicado trocando as variáveis de cor do Tailwind (--color-accent-*, --color-ink-*) na raiz da página.
  */
 
+import { EASE, MS, reducedMotion } from './motion'
+
 export interface AccentColor { id: string; label: string; c400: string; c500: string; c600: string }
 export interface BackgroundTone { id: string; label: string; ink: Record<'950' | '900' | '850' | '800' | '700' | '600' | '500', string> }
 
@@ -44,6 +46,19 @@ export function saveTheme(t: Theme) {
     // só nesta sessão
   }
   applyTheme(t)
+}
+
+/** Troca a cor num círculo que se espalha do ponto tocado. Sem suporte do navegador (ou com movimento reduzido), troca na hora. */
+export function spreadTheme(x: number, y: number, apply: () => void) {
+  if (!document.startViewTransition || reducedMotion()) { apply(); return }
+  const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y))
+  // uma troca nova encerra a anterior sozinha; as promessas canceladas não são erro
+  const change = document.startViewTransition(apply)
+  change.ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+    { duration: MS.theme, easing: EASE, pseudoElement: '::view-transition-new(root)' },
+  )).catch(() => undefined)
+  change.finished.catch(() => undefined)
 }
 
 export function applyTheme(t: Theme) {

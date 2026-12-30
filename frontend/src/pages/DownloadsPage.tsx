@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { DownloadStatus, DownloadSummary, DownloadView } from '../api/types'
+import { LeafBox } from '../components/DownloadProgress'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { Badge, Cover, EmptyState, ErrorState, PageLoader, ProgressBar, Spinner } from '../components/ui'
@@ -91,6 +92,7 @@ export default function DownloadsPage() {
                   </p>
                 </div>
               </Link>
+              {d.status === 'DOWNLOADING' && <LeafBox pages={d.downloadedPages} />}
               <div className="flex shrink-0 gap-1">
                 {(d.status === 'DOWNLOADING' || d.status === 'QUEUED') && <IconBtn title="Pausar" onClick={() => action.mutate({ id: d.id, op: 'pause' })}><Pause className="h-4 w-4" /></IconBtn>}
                 {d.status === 'PAUSED' && <IconBtn title="Retomar" onClick={() => action.mutate({ id: d.id, op: 'resume' })}><Play className="h-4 w-4" /></IconBtn>}

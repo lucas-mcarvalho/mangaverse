@@ -5,7 +5,10 @@ import { Link, useLocation, useSearchParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { AggregatedResult, ContentType, ProviderView, SearchResponse } from '../api/types'
 import { Modal } from '../components/Modal'
-import { Badge, Cover, EmptyState, ErrorState, Spinner } from '../components/ui'
+import { Nori } from '../components/Nori'
+import { SkeletonCut } from '../components/SkeletonCut'
+import { flyFrom } from '../components/TitleCard'
+import { Badge, Cover, EmptyState, ErrorState } from '../components/ui'
 import { useAdultMode } from '../hooks/useAdultMode'
 import { cx, languageLabel, typeLabel } from '../lib/format'
 
@@ -181,8 +184,8 @@ export default function SearchPage() {
 
       {data && (
         <div className="flex flex-wrap gap-2">
-          {data.providers.map((p) => (
-            <span key={p.code} title={p.message ?? ''} className={cx('inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs',
+          {data.providers.map((p, i) => (
+            <span key={`${q}${p.code}`} title={p.message ?? ''} style={{ animationDelay: `calc(var(--t-stagger) * ${Math.min(i, 12)})` }} className={cx('badge-in inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs',
               p.status === 'OK' ? 'border-emerald-500/30 text-emerald-300' : p.status === 'SKIPPED' ? 'border-ink-600 text-zinc-500' : 'border-amber-500/30 text-amber-300')}>
               {p.status === 'OK' ? <CheckCircle2 className="h-3.5 w-3.5" /> : p.status === 'TIMEOUT' ? <Clock className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
               {p.name}{adultCodes.has(p.code) && <span className="font-bold text-pink-300">18+</span>}: {p.status === 'OK' ? `${p.count} resultado(s)` : p.status === 'SKIPPED' ? 'não consultada (limite)' : p.message}
@@ -193,17 +196,19 @@ export default function SearchPage() {
       )}
 
       {isFetching && (
-        <div className="flex items-center gap-3 text-sm text-zinc-400"><Spinner /> Consultando fontes…</div>
+        <div className="flex items-center gap-3 text-sm text-zinc-400" role="status"><Nori pose="search" className="nori-sway w-16" /> Consultando fontes…</div>
       )}
       {error && <ErrorState message={errorMessage(error)} onRetry={refetch} />}
       {data && !isFetching && data.results.length === 0 && (
         <EmptyState title="Nenhum resultado" description="Tente outro nome, um título alternativo, outras fontes, ou procure nas extensões que você ainda não instalou."
           action={<Link className="btn-primary" to={`/buscar-em-extensoes?q=${encodeURIComponent(q)}`}><ScanSearch className="h-4 w-4" /> Buscar em todas as extensões</Link>} />
       )}
-      {data && data.results.length > 0 && (
-        <div className={cx('grid gap-4 md:grid-cols-2 2xl:grid-cols-3', isFetching && 'opacity-60')}>
-          {data.results.map((r) => <ResultCard key={r.key} result={r} adultCodes={adultCodes} />)}
-        </div>
+      {(isFetching || (data && data.results.length > 0)) && (
+        <SkeletonCut key={q} loading={isFetching && !data} skeleton={<ResultsSkeleton />}>
+          <div className={cx(RESULTS, isFetching && 'opacity-60')}>
+            {data?.results.map((r) => <ResultCard key={r.key} result={r} adultCodes={adultCodes} />)}
+          </div>
+        </SkeletonCut>
       )}
 
       <SourcesPicker open={pickerOpen} onClose={() => setPickerOpen(false)} sources={searchable} adultCodes={adultCodes}
@@ -284,13 +289,32 @@ function SourcesPicker({ open, onClose, sources, adultCodes, selected, onApply }
   )
 }
 
+const RESULTS = 'grid gap-4 md:grid-cols-2 2xl:grid-cols-3'
+
+function ResultsSkeleton() {
+  return (
+    <div className={RESULTS}>
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="card flex gap-4 p-3">
+          <div className="skeleton h-40 w-28 shrink-0 rounded-lg" />
+          <div className="flex-1 space-y-2.5 pt-1">
+            <div className="skeleton h-4 w-3/4 rounded" />
+            <div className="skeleton h-3 w-1/2 rounded" />
+            <div className="skeleton h-14 rounded" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function ResultCard({ result: r, adultCodes }: { result: AggregatedResult; adultCodes: Set<string> }) {
   const primary = r.sources[0]
   const to = r.libraryContentId ? `/conteudo/${r.libraryContentId}` : `/titulo/${encodeURIComponent(primary.providerCode)}/${encodeURIComponent(primary.externalId)}`
   const adult = r.sources.some((s) => adultCodes.has(s.providerCode))
   return (
-    <div className="card group flex gap-4 p-3 transition-colors animate-fade-in hover:border-accent-500/40">
-      <Link to={to} className="shrink-0"><Cover src={r.coverUrl} alt={r.title} className="h-40 w-28 rounded-lg" /></Link>
+    <div className="card group flex gap-4 p-3 transition-colors hover:border-accent-500/40">
+      <Link to={to} onClick={flyFrom} className="shrink-0"><div data-cover><Cover src={r.coverUrl} alt={r.title} className="h-40 w-28 rounded-lg" /></div></Link>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div>
           <Link to={to} className="line-clamp-2 font-semibold text-zinc-100 hover:text-white">{r.title}</Link>

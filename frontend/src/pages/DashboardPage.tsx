@@ -1,16 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, BookOpen, BookMarked, CheckCircle2, Download, Heart, Library, Radar, Sparkles } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { Dashboard } from '../api/types'
 import { Nori } from '../components/Nori'
 import { Spotlight } from '../components/Spotlight'
-import { CardGridSkeleton, HorizontalRow, TitleCard } from '../components/TitleCard'
+import { CardGridSkeleton, HorizontalRow, TitleCard, useCascade } from '../components/TitleCard'
 import { RemoveFromHistoryButton } from '../components/RemoveFromHistoryButton'
 import { RemoveFromLibraryButton } from '../components/RemoveFromLibraryButton'
 import { Cover, ErrorState, ProgressBar, SectionTitle } from '../components/ui'
 import { downloadStatusLabel, timeAgo } from '../lib/format'
+import { useRemovedFromHistory } from '../lib/historyRemovals'
+import { MS, reducedMotion, tween } from '../lib/motion'
 
 export default function DashboardPage() {
   const { data, isLoading, error, refetch } = useQuery({
@@ -18,17 +20,19 @@ export default function DashboardPage() {
     queryFn: async () => (await api.get<Dashboard>('/dashboard')).data,
     refetchInterval: 15_000,
   })
+  const removed = useRemovedFromHistory()
   if (isLoading) return <CardGridSkeleton />
   if (error || !data) return <ErrorState message={errorMessage(error)} onRetry={refetch} />
   const s = data.stats
   const empty = s.titles === 0
+  const reading = data.continueReading.filter(c => !removed.has(c.entryId))
 
   return (
     <div className="space-y-10">
       <div className="space-y-5">
         <h1 className="sr-only">Início</h1>
-        {data.continueReading.length > 0 ? (
-          <Spotlight label="Continuar lendo" slides={data.continueReading.slice(0, 6).map(c => ({
+        {reading.length > 0 ? (
+          <Spotlight label="Continuar lendo" slides={reading.slice(0, 6).map(c => ({
             title: c.title, coverUrl: c.coverUrl, to: `/ler/${c.chapterId}`, label: 'Continuar lendo',
             details: <div className="max-w-sm space-y-2">
               <p className="text-sm text-zinc-300">{c.chapterLabel} {c.totalPages > 0 && `· pág. ${c.page + 1}/${c.totalPages}`}</p>
@@ -112,21 +116,48 @@ export default function DashboardPage() {
 function Stat({ icon, label, value, to }: { icon: ReactNode; label: string; value: number; to: string }) {
   return (
     <Link to={to}>
-      <span className="flex items-center gap-2 font-bold tabular-nums text-white">{icon}{value}</span>
+      <span className="flex items-center gap-2 font-bold tabular-nums text-white">{icon}<CountUp value={value} /></span>
       <span className="text-xs text-zinc-400">{label}</span>
     </Link>
   )
 }
 
+/** Os números já contaram nesta sessão? (só a primeira abertura do Início conta) */
+const COUNTED = 'mangaverse:stats:counted'
+function wasCounted(): boolean {
+  try { return sessionStorage.getItem(COUNTED) === '1' } catch { return true }
+}
+
+/** Número que conta de zero até o valor. O leitor de tela recebe só o valor final. */
+function CountUp({ value }: { value: number }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [count] = useState(() => !wasCounted() && !reducedMotion())
+  const done = useRef(!count)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (done.current || !el || value === 0) return
+    el.textContent = '0'
+    const finish = () => {
+      done.current = true
+      el.textContent = String(value)
+      try { sessionStorage.setItem(COUNTED, '1') } catch { /* sem armazenamento, conta de novo na próxima */ }
+    }
+    const stop = tween(0, value, MS.count, (v) => { el.textContent = String(Math.round(v)) }, finish)
+    return () => { stop(); el.textContent = String(value) }
+  }, [value])
+  return <><span ref={ref} aria-hidden="true">{value}</span><span className="sr-only">{value}</span></>
+}
+
 function Row({ title, items }: { title: string; items: Dashboard['recentlyAdded'] }) {
+  const order = useCascade(`inicio:${title}`, items.length > 0)
   if (!items.length) return null
   return (
     <section>
       <SectionTitle>{title}</SectionTitle>
       <HorizontalRow>
-        {items.map((i) => (
+        {items.map((i, n) => (
           <TitleCard key={i.entryId} to={`/conteudo/${i.contentId}`} title={i.title} coverUrl={i.coverUrl} type={i.type}
-            progress={i.progressPercent} subtitle={`${i.readChapters}/${i.totalChapters} lidos`} />
+            progress={i.progressPercent} subtitle={`${i.readChapters}/${i.totalChapters} lidos`} order={order(n)} />
         ))}
       </HorizontalRow>
     </section>
