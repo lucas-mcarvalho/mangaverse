@@ -57,14 +57,26 @@ debug dela, e o Android recusa atualizar um app com assinatura diferente.
 
 ## Telas
 
+<p>
+  <img src="docs/screenshots/inicio.jpg" width="200" alt="Início">
+  <img src="docs/screenshots/biblioteca.jpg" width="200" alt="Biblioteca">
+  <img src="docs/screenshots/titulo.jpg" width="200" alt="Página do título">
+  <img src="docs/screenshots/leitor-dobra.jpg" width="200" alt="Leitor, com a página dobrando">
+</p>
+
+- **Abertura:** com o app fechado, o ícone vira o livro da logo, que se abre e mostra o Início. Voltando ao app aberto ela não
+  aparece, e por uma notificação ele vai direto ao título. Sem internet, um aviso lembra que os capítulos baixados estão
+  prontos para ler.
 - **Início:** catálogo da fonte escolhida (toque no nome dela no topo para trocar): continue lendo, **Em alta**,
   **Lançamentos recentes**, **Categorias**, **Populares** e novidades de outras fontes instaladas. "Ver tudo" abre a
   lista completa com rolagem infinita; puxe para baixo para atualizar.
 - **Pesquisar:** pesquisa em todas as fontes ao mesmo tempo (ou só nas escolhidas), com pesquisas recentes e atalhos
   para as categorias.
-- **Biblioteca:** títulos favoritos com capítulos não lidos, filtro, ordenação e "procurar capítulos novos" em todos.
+- **Biblioteca:** títulos favoritos com capítulos não lidos, filtro, ordenação e "procurar capítulos novos" em todos. Em
+  grade ou em lista.
 - **Histórico:** no topo, a obra que você está lendo agora (progresso da obra inteira, Continuar/Próximo capítulo,
   Obra completa, Adicionar à biblioteca e remover do histórico); abaixo, o último capítulo lido de cada título.
+  Arraste um título para o lado para remover, com 5 segundos para desfazer.
 - **Explorar:** fontes instaladas (filtradas pelos idiomas escolhidos); em cada fonte, Populares, Lançamentos,
   **Categorias** (os gêneros vêm dos filtros da própria extensão) e busca. O ícone no topo abre as **Extensões**.
 - **Extensões:** instalar, atualizar e remover; idiomas e repositórios.
@@ -152,12 +164,20 @@ A escolha fica salva no aparelho. A cor também pode ser escolhida na última te
 - **Zoom** com pinça ou toque duplo; com zoom, um dedo arrasta a página.
 - **Lista de capítulos** no próprio leitor (ícone de lista na barra de baixo) para pular para qualquer capítulo.
 - **Toques** nas bordas viram a página; as **teclas de volume** também.
+- **Efeito ao virar a página**, nos ajustes do leitor: **Dobrar** como papel (padrão), **Deslizar** ou **Sem efeito**. Vale
+  para os modos esquerda → direita e direita → esquerda.
+- **Quadro a quadro**, nos ajustes do leitor: avançar passa por cada quadro antes de virar a página. Se os quadros não forem
+  reconhecidos, a página aparece inteira.
+- **Próximo capítulo:** no fim, continue arrastando até completar o anel e solte.
+- Arraste a barra de baixo para ver a **miniatura** de cada página.
 - As opções ficam **sempre visíveis**. O olho na barra de cima esconde tudo para ler sem elas; para trazê-las de volta,
   toque no botão flutuante, no número da página ou no meio da tela. A escolha vale para os próximos capítulos.
 - Ao sair, a página do título volta para o capítulo que você estava lendo.
 - Pré-carrega as próximas páginas e o começo do próximo capítulo; cache de 512 MB de imagens.
 - Progresso salvo no aparelho; o capítulo é marcado como lido ao chegar ao fim.
 - Ajustes: fundo preto/cinza/branco, espaço entre páginas, tela ligada e número da página.
+
+<img src="docs/screenshots/leitor-ajustes.jpg" width="220" alt="Ajustes do leitor">
 
 ## Notificações de capítulos novos
 
