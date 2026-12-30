@@ -1,5 +1,37 @@
 # Notas de versão
 
+## 2026-12-30 — Animações e abertura (web 0.11.0, Android 2.14.0, Windows 1.1.0)
+
+### Novidades nos três
+
+- **A página dobra como papel** nos modos Esq. → Dir. e Dir. → Esq. e segue o dedo ou o mouse. Nos ajustes do leitor dá para
+  voltar a "Deslizar".
+- **Quadro a quadro** (desligado por padrão, nos ajustes do leitor; tecla Q no computador): avançar passa pelos quadros antes
+  de virar a página. Sem quadros reconhecíveis, a página aparece inteira.
+- **Próximo capítulo arrastando:** no fim, continue arrastando até completar o anel e solte.
+- **Miniatura da página** ao arrastar a barra do leitor.
+- **Biblioteca em grade ou em lista**, com a escolha salva.
+- **Desfazer** por 5 segundos ao remover do histórico, com as datas de leitura de volta.
+- A capa voa da grade até a página do título, que ganha a cor dela.
+- Com as animações desligadas no sistema, nada se desloca.
+
+### Android
+
+- **Abertura:** o ícone vira o livro da logo, que se abre e revela o Início. Só aparece com o app fechado.
+- Aberto por uma notificação, o app vai direto para o título.
+- Sem internet, avisa que os capítulos baixados estão prontos para ler.
+- Boas-vindas, guia, novidades, pedido de notificações e atualização aparecem um de cada vez.
+- A hora e a bateria ficam legíveis com o celular no modo claro.
+
+### Windows
+
+- **A janela aparece antes de o app terminar de carregar**, com a abertura.
+- A barra lateral cabe inteira em janelas baixas.
+
+### Atualizar a web
+
+`docker compose up -d --build`. O banco não muda.
+
 ## 2026-12-27 — Dados numa pasta, sem exportar, e apagar tudo (Android 2.13.0)
 
 ### Novidades
