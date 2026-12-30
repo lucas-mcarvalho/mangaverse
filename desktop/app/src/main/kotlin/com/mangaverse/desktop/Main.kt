@@ -1,5 +1,9 @@
 package com.mangaverse.desktop
 
+import com.mangaverse.mobile.ui.MotionHost
+import com.mangaverse.mobile.ui.Motion
+import com.mangaverse.desktop.ui.animationsOff
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.activity.compose.BackStack
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -149,6 +153,9 @@ fun main() {
                 )
             }
             LaunchedEffect(toFront) { if (toFront > 0) { state.isMinimized = false; window.toFront(); window.requestFocus() } }
+            // a opção do Windows pode mudar com o app aberto: confere ao voltar para a janela
+            val focused = LocalWindowInfo.current.isWindowFocused
+            LaunchedEffect(focused) { Motion.reduced = animationsOff() }
             AppContent(app) { navRef = it }
         }
     }
@@ -165,9 +172,11 @@ fun AppContent(app: App, onNav: (Nav) -> Unit) {
                 val route = currentRoute(controller)
                 val immersive = route == null || route.startsWith("read/") || route == "guide"
                 LaunchedEffect(immersive) { if (!immersive) WindowControl.fullscreen = false }
-                Row(Modifier.fillMaxSize()) {
-                    if (!immersive) SideBar(controller)
-                    DesktopNavHost(controller, Modifier.weight(1f).fillMaxHeight())
+                MotionHost(nav) {
+                    Row(Modifier.fillMaxSize()) {
+                        if (!immersive) SideBar(controller)
+                        DesktopNavHost(controller, Modifier.weight(1f).fillMaxHeight())
+                    }
                 }
                 val open by Tray.pending.collectAsState()
                 LaunchedEffect(open) { open?.let { Tray.pending.value = null; it(nav) } }

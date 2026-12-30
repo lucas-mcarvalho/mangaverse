@@ -1,5 +1,6 @@
 package com.mangaverse.desktop.ui
 
+import com.sun.jna.ptr.IntByReference
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,7 +40,7 @@ object WindowControl {
 @Composable
 fun ReaderKeys(
     vertical: Boolean, rtl: Boolean, forward: () -> Unit, backward: () -> Unit, scroll: (Float) -> Unit, first: () -> Unit, last: () -> Unit,
-    nextChapter: () -> Unit, prevChapter: () -> Unit, toggleControls: () -> Unit, zoom: ZoomState, enabled: Boolean,
+    nextChapter: () -> Unit, prevChapter: () -> Unit, toggleControls: () -> Unit, toggleGuided: () -> Unit, zoom: ZoomState, enabled: Boolean,
 ) {
     val handler by rememberUpdatedState { e: KeyEvent ->
         if (!enabled || e.type != KeyEventType.KeyDown || e.isAltPressed || e.isMetaPressed) return@rememberUpdatedState false
@@ -64,6 +65,7 @@ fun ReaderKeys(
                 Key.MoveHome -> first()
                 Key.MoveEnd -> last()
                 Key.O -> toggleControls()
+                Key.Q -> toggleGuided()
                 else -> return@rememberUpdatedState false
             }
         }
@@ -106,6 +108,19 @@ private interface Kernel32 : StdCallLibrary {
 }
 
 private val kernel32: Kernel32? by lazy { runCatching { Native.load("kernel32", Kernel32::class.java) }.getOrNull() }
+
+private interface User32 : StdCallLibrary {
+    fun SystemParametersInfoW(action: Int, param: Int, value: IntByReference, flags: Int): Boolean
+}
+
+private val user32: User32? by lazy { runCatching { Native.load("user32", User32::class.java) }.getOrNull() }
+
+/** Configurações do Windows → Acessibilidade → Efeitos visuais → Efeitos de animação desligado. */
+fun animationsOff(): Boolean {
+    val on = IntByReference(1)
+    val asked = runCatching { user32?.SystemParametersInfoW(0x1042, 0, on, 0) }.getOrNull() // SPI_GETCLIENTAREAANIMATION
+    return asked == true && on.value == 0
+}
 
 /** Impede a tela de apagar enquanto a pessoa lê. */
 @Composable
