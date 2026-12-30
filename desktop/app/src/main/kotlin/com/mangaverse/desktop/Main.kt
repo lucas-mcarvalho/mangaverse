@@ -43,7 +43,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowExceptionHandler
+import androidx.compose.ui.window.WindowExceptionHandlerFactory
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
@@ -133,6 +137,7 @@ private fun logToFile(home: File) {
     System.setErr(out)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     val home = Paths.data
     System.setProperty("skiko.data.path", File(home, "skiko").absolutePath)
@@ -160,6 +165,7 @@ fun main() {
             // no meio da abertura, espera a preparação acabar: o banco e os ajustes não ficam pela metade
             val app = start.awaitApp(10_000)
             Tray.remove()
+            Browser.quit()
             // a cópia em Documentos é pequena; se travar (pasta na nuvem), não segura o fechamento
             if (app != null) runBlocking { withTimeoutOrNull(8_000) { app.backup.autoSave() } }
             exitProcess(0)
@@ -168,6 +174,8 @@ fun main() {
     start.onQuit = ::quit
 
     application(exitProcessOnExit = false) {
+        // um erro na tela encerra o app: sem janela, ele ficaria aberto escondido e não deixaria abrir outro
+        CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides WindowExceptionHandlerFactory { WindowExceptionHandler(::crash) }) {
         val state = saved.state
         LaunchedEffect(Unit) {
             // F11 e o botão do leitor pedem; a janela obedece e volta ao que era
@@ -219,7 +227,16 @@ fun main() {
                 FlightOpening(opening) { withContext(Dispatchers.IO) { still.get() } }
             }
         }
+        }
     }
+}
+
+private fun crash(e: Throwable): Nothing {
+    e.printStackTrace()
+    Tray.remove()
+    Browser.quit()
+    JOptionPane.showMessageDialog(null, "O MangaVerse encontrou um erro e vai fechar. Veja o arquivo mangaverse.log na pasta de dados do app.\n\n${e.message ?: e.javaClass.simpleName}", "MangaVerse", JOptionPane.ERROR_MESSAGE)
+    exitProcess(1)
 }
 
 /** Tudo o que aparece dentro da janela (separado para os testes desenharem sem abrir uma). */

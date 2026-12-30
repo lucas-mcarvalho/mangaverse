@@ -14,6 +14,11 @@
   aviso e abre o capítulo de novo sozinho, até duas vezes, sem precisar da seta circular.
 - No Android 8 a 11, sair pelo botão voltar só esconde o app, e ele reabre na hora.
 
+### Correções no Windows
+
+- Ao sair do app, a janela do navegador usada na verificação dos sites volta a fechar junto (parou na 1.1.0).
+- Um erro na tela agora encerra o app com um aviso, em vez de deixá-lo aberto sem janela.
+
 ## 2026-12-30 — Animações e abertura (web 0.11.0, Android 2.14.0, Windows 1.1.0)
 
 ### Novidades nos três

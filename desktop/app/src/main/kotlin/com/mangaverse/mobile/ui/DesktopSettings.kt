@@ -39,6 +39,7 @@ val DESKTOP_VERSIONS = listOf(
         "1.2.0",
         listOf(
             "Dá para desligar o efeito de virar a página: nos ajustes do leitor, em “Efeito ao virar a página”, escolha Sem efeito.",
+            "Ao sair do app, a janela do navegador usada na verificação dos sites volta a fechar junto.",
         ),
     ),
     VersionNotes(
