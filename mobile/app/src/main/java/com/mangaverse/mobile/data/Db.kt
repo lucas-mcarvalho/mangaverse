@@ -353,13 +353,14 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 5)
         changed()
     }
 
+    /** O último capítulo lido de cada título: um só, mesmo que duas versões dele tenham a mesma hora (a troca de fonte copia a data para todas). */
     suspend fun history(): List<HistoryItem> = io {
         rawQuery(
             """SELECT c.*, m.id AS m_id, m.source AS m_source, m.url AS m_url, m.title AS m_title, m.thumbnail_url AS m_thumb, m.favorite AS m_fav,
                       (SELECT COUNT(*) FROM chapter t WHERE t.manga_id = c.manga_id) AS h_total,
                       (SELECT COUNT(*) FROM chapter r WHERE r.manga_id = c.manga_id AND r.read = 1) AS h_read
                FROM chapter c JOIN manga m ON m.id = c.manga_id
-               WHERE c.last_read > 0 AND c.last_read = (SELECT MAX(last_read) FROM chapter WHERE manga_id = c.manga_id)
+               WHERE c.last_read > 0 AND c.id = (SELECT id FROM chapter WHERE manga_id = c.manga_id ORDER BY last_read DESC, number DESC, id DESC LIMIT 1)
                ORDER BY c.last_read DESC LIMIT 300""",
             null,
         ).use { c ->
