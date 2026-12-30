@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val appVersion = "1.1.0"
+val appVersion = "1.2.0"
 val compose = "1.13.0"
 val coil = "3.6.3"
 val okhttp = "5.5.1"

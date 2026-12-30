@@ -56,10 +56,10 @@ internal fun chapterNumberIn(title: String): Float? = CHAPTER_IN_TITLE.find(titl
 
 /**
  * Lê o capítulo na página do próprio site, para as fontes que não entregam as páginas ao app. No PC o site abre numa janela
- * do navegador do Windows; esta tela acompanha o capítulo, a troca e o histórico.
+ * do navegador do Windows; esta tela acompanha o capítulo, a troca e o histórico. [onFalseBlocker] só serve no celular.
  */
 @Composable
-fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -> Unit, openChapter: (Long) -> Unit, onChapterShown: (Long) -> Unit) {
+fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -> Unit, openChapter: (Long) -> Unit, onChapterShown: (Long) -> Unit, @Suppress("UNUSED_PARAMETER") onFalseBlocker: (() -> Unit)? = null) {
     val app = LocalContext.current.app
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()

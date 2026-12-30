@@ -53,8 +53,8 @@ interface Prefs {
   /** false = barras de cima e de baixo sempre visíveis; true = somem sozinhas e voltam ao mexer o mouse/tocar no centro. */
   autoHide: boolean
   double: boolean; fit: Fit; width: Width; defaultMode: Mode | null
-  /** Como a página vira nos modos Esq. → Dir. e Dir. → Esq.: dobrando como papel ou deslizando. */
-  turn: 'fold' | 'slide'
+  /** Como a página vira nos modos Esq. → Dir. e Dir. → Esq.: dobrando como papel, deslizando ou trocando na hora, sem efeito. */
+  turn: 'fold' | 'slide' | 'none'
   /** Quadro a quadro: a câmera passa pelos quadros antes de virar a página. */
   guided: boolean
 }
@@ -169,6 +169,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   const sideways = mode === 'ltr' || mode === 'rtl'
   const double = prefs.double && sideways
   const fold = prefs.turn === 'fold' && sideways
+  const still = prefs.turn === 'none' && sideways
   const guided = prefs.guided && !vertical
   // um quadro só cabe na câmera com a página inteira na tela
   const fit: Fit = guided ? 'screen' : prefs.fit
@@ -307,9 +308,9 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       setFrames(list)
       showFrame(list, enterAtEnd.current ? list.length - 1 : 0)
       enterAtEnd.current = false
-    }, reducedMotion() ? 0 : fold ? MS.turn : MS.screen)
+    }, still || reducedMotion() ? 0 : fold ? MS.turn : MS.screen)
     return () => window.clearTimeout(id)
-  }, [guided, frames, unit, units.length, panelsRtl, fold, pageLoads, resized, showFrame])
+  }, [guided, frames, unit, units.length, panelsRtl, fold, still, pageLoads, resized, showFrame])
 
   const goToUnit = useCallback((u: number) => {
     setZoom((z) => (z.move === 'camera' ? { ...NO_ZOOM, move: 'camera' } : NO_ZOOM))
@@ -746,7 +747,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
           </div>
         ) : (
           <PagePager
-            ref={pagerRef} count={units.length + 1} unit={unit} fold={fold} double={double} rtl={rtl} verticalAxis={mode === 'paged-vertical'} className={bg.className}
+            ref={pagerRef} count={units.length + 1} unit={unit} fold={fold} still={still} double={double} rtl={rtl} verticalAxis={mode === 'paged-vertical'} className={bg.className}
             inner={(content, current) => (
               <div data-zoom className="relative h-full w-full" style={{
                 transform: current && (zoom.s > 1 || zoom.move) ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : undefined,
@@ -921,9 +922,10 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
               </Option>
             )}
             {sideways && (
-              <Option label="Como a página vira">
+              <Option label="Efeito ao virar a página">
                 <Pill active={prefs.turn === 'fold'} onClick={() => setPrefs({ turn: 'fold' })}>Dobrar como papel</Pill>
                 <Pill active={prefs.turn === 'slide'} onClick={() => setPrefs({ turn: 'slide' })}>Deslizar</Pill>
+                <Pill active={prefs.turn === 'none'} onClick={() => setPrefs({ turn: 'none' })}>Sem efeito</Pill>
               </Option>
             )}
             <div className="space-y-1">

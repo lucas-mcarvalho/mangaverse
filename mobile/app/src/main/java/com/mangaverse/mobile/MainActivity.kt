@@ -1,6 +1,7 @@
 package com.mangaverse.mobile
 
 import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
 import androidx.compose.ui.graphics.asComposePath
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -110,6 +111,8 @@ class MainActivity : ComponentActivity() {
         shownBefore = true
         askPermission = canAskNotifications()
         continueFrom(splash, opening)
+        // do Android 12 em diante, voltar no Início só esconde o app; antes ele era fechado e demorava mais para reabrir
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) onBackPressedDispatcher.addCallback(this) { moveTaskToBack(true) }
         setContent {
             MangaTheme { CompositionLocalProvider(LocalOpening provides opening) {
                 val controller = rememberNavController()

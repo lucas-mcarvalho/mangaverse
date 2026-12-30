@@ -17,10 +17,12 @@ interface Turn { lo: number; hi: number }
  * uma segunda cópia, refletida, faz o verso; com duas páginas o verso é a página seguinte. Deslizando, elas andam juntas.
  * Tudo é desenhado direto nos elementos: arrastar não redesenha o leitor.
  */
-export function PagePager({ ref, count, unit, fold, double, rtl, verticalAxis, className, inner, render }: {
+export function PagePager({ ref, count, unit, fold, still, double, rtl, verticalAxis, className, inner, render }: {
   ref: Ref<PagerHandle>
   /** Posições, contando a do fim do capítulo. */
   count: number; unit: number; fold: boolean; double: boolean; rtl: boolean; verticalAxis: boolean
+  /** Sem efeito: a página troca na hora e não segue o dedo. */
+  still: boolean
   /** Fundo do leitor, que cada folha leva junto. */
   className: string
   /** Moldura da posição atual (zoom e câmera). */
@@ -123,6 +125,7 @@ export function PagePager({ ref, count, unit, fold, double, rtl, verticalAxis, c
     shown.current = unit
     if (before === unit) return
     slide(0, false)
+    if (still) { finish(); return }
     if (reducedMotion()) {
       finish()
       sheet(unit)?.animate([{ opacity: 0 }, { opacity: 1 }], MS.fade)
@@ -149,11 +152,11 @@ export function PagePager({ ref, count, unit, fold, double, rtl, verticalAxis, c
   // trocou de modo (dobra, deslizar, sentido, duas páginas): nada fica pela metade
   useLayoutEffect(() => () => { stop.current?.(); stop.current = null; live.current = null; flatten(); setTurn(null); slide(0, false) },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fold, double, rtl, verticalAxis])
+    [fold, still, double, rtl, verticalAxis])
 
   useImperativeHandle(ref, () => ({
     drag(delta, y) {
-      if (reducedMotion()) return
+      if (still || reducedMotion()) return
       const forward = delta < 0 !== rtl
       const other = unit + (forward ? 1 : -1)
       if (!fold || other < 0 || other >= count || delta === 0) {
@@ -199,7 +202,7 @@ export function PagePager({ ref, count, unit, fold, double, rtl, verticalAxis, c
         const seen = u === unit || u === turn?.lo || u === turn?.hi
         return (
           <div key={u} data-unit={u} className={cx('pager-sheet absolute inset-0', className)} aria-hidden={u !== unit} inert={u !== unit}
-            style={fold ? { transform: u === unit && !turn ? 'translate3d(var(--drag, 0px), 0, 0)' : undefined, visibility: seen ? 'visible' : 'hidden', zIndex: turn && u === turn.lo ? 2 : 0 } : { transform: move }}>
+            style={fold || still ? { transform: u === unit && !turn ? 'translate3d(var(--drag, 0px), 0, 0)' : undefined, visibility: seen ? 'visible' : 'hidden', zIndex: turn && u === turn.lo ? 2 : 0 } : { transform: move }}>
             {inner(render(u, false), u === unit)}
           </div>
         )

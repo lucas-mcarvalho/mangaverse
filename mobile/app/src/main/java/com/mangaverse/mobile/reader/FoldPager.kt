@@ -66,6 +66,9 @@ class FoldState(val count: Int, start: Int) {
     var turn by mutableStateOf<Turn?>(null)
         private set
     var tilt by mutableFloatStateOf(DEFAULT_TILT)
+    /** Sem efeito: a página troca na hora e não segue o dedo. */
+    var plain by mutableStateOf(false)
+    internal val still get() = plain || Motion.reduced
     private var job: Job? = null
 
     fun snapTo(page: Int) {
@@ -77,7 +80,7 @@ class FoldState(val count: Int, start: Int) {
     fun turnTo(page: Int, scope: CoroutineScope) {
         val from = current
         if (page == from || page !in 0 until count) return
-        if (Motion.reduced || abs(page - from) != 1) return snapTo(page)
+        if (still || abs(page - from) != 1) return snapTo(page)
         val lo = minOf(page, from)
         val end = if (page > from) 1f else 0f
         val active = turn?.takeIf { it.lo == lo }
@@ -153,7 +156,7 @@ fun FoldPager(state: FoldState, rtl: Boolean, bg: Color, enabled: Boolean, ratio
         val forward = total > 0
         val last = state.current == state.count - 1
         pull.set(if (forward && last) total else 0f)
-        if (Motion.reduced) return
+        if (state.still) return
         val span = foldSpan(area.width.toFloat(), paper(minOf(state.current, state.current + if (forward) 1 else -1).coerceAtLeast(0)), rtl)
         state.tilt = ((finger[0] / area.height - .42f) * 2.4f).coerceIn(-1f, 1f)
         val lifted = total != 0f && state.lift(forward, (abs(total) / (span.endInclusive - span.start)).coerceIn(0f, 1f))
@@ -166,10 +169,10 @@ fun FoldPager(state: FoldState, rtl: Boolean, bg: Color, enabled: Boolean, ratio
         val flick = abs(velocity) > fast && velocity > 0 == total > 0
         val part = state.turn?.let { if (it.lo == state.current) it.t else 1f - it.t } ?: 0f
         val commit = part > .2f || abs(total) > area.width * .2f || flick
-        // movimento reduzido: a página não seguiu o dedo, só troca
-        if (Motion.reduced) { if (commit) state.snapTo(state.current + if (total > 0) 1 else -1) } else state.release(commit, scope)
+        // a página não seguiu o dedo, só troca
+        if (state.still) { if (commit) state.snapTo(state.current + if (total > 0) 1 else -1) } else state.release(commit, scope)
     }
-    LaunchedEffect(state.current) { if (Motion.reduced) { appear.snapTo(0f); appear.animateTo(1f, Motion.fade()) } }
+    LaunchedEffect(state.current) { if (Motion.reduced && !state.plain) { appear.snapTo(0f); appear.animateTo(1f, Motion.fade()) } }
 
     val dragging = rememberDraggableState { d -> finger[1] += if (rtl) d else -d; drag(finger[1]) }
     Box(

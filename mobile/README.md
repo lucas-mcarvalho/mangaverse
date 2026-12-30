@@ -148,7 +148,7 @@ A escolha fica salva no aparelho. A cor também pode ser escolhida na última te
 - **Fontes que bloqueiam apps** (ex.: Mugiwaras Oficial, Leitor de Mangas): o capítulo abre dentro do leitor, na página do
   próprio site, com os anúncios e a verificação dele. As barras, a troca de capítulo, o histórico e a marca de lido são do
   app; baixar e os modos de leitura não funcionam nelas. O app sempre tenta primeiro o leitor normal, então a
-  espera pode chegar a 20 segundos. Se o site avisar "Bloqueador detectado", a seta circular abre o capítulo de novo.
+  espera pode chegar a 20 segundos. Se o site avisar "Bloqueador detectado", o app abre o capítulo de novo sozinho (até duas vezes); a seta circular faz o mesmo.
 - **Zoom** com pinça ou toque duplo; com zoom, um dedo arrasta a página.
 - **Lista de capítulos** no próprio leitor (ícone de lista na barra de baixo) para pular para qualquer capítulo.
 - **Toques** nas bordas viram a página; as **teclas de volume** também.

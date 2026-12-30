@@ -1,5 +1,19 @@
 # Notas de versão
 
+## 2026-12-30 — Desligar o efeito de virar a página (web 0.12.0, Android 2.15.0, Windows 1.2.0)
+
+### Novidades
+
+- **Efeito ao virar a página**, nos ajustes do leitor (antes "Como a página vira"): Dobrar, Deslizar ou **Sem efeito**, em que
+  a página troca na hora.
+
+### Correções no Android
+
+- **O aviso "Bloqueador detectado" voltava** no Mugiwaras Oficial e no Leitor de Mangás. O app não bloqueia anúncios: o
+  próprio site recusa o arquivo que usa nesse teste, e a liberação dele vence em algumas horas. Agora o app percebe o
+  aviso e abre o capítulo de novo sozinho, até duas vezes, sem precisar da seta circular.
+- No Android 8 a 11, sair pelo botão voltar só esconde o app, e ele reabre na hora.
+
 ## 2026-12-30 — Animações e abertura (web 0.11.0, Android 2.14.0, Windows 1.1.0)
 
 ### Novidades nos três

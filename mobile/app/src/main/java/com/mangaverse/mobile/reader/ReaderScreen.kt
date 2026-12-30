@@ -145,7 +145,7 @@ enum class Mode(val label: String, val hint: String) {
 enum class Background(val label: String, val color: Color) { BLACK("Preto", Color.Black), GRAY("Cinza", Color(0xFF26262E)), WHITE("Branco", Color.White) }
 
 /** Como a página vira nos modos para os lados. */
-enum class PageTurn(val label: String) { FOLD("Dobrar"), SLIDE("Deslizar") }
+enum class PageTurn(val label: String) { FOLD("Dobrar"), SLIDE("Deslizar"), NONE("Sem efeito") }
 
 /** Preferências do leitor: modo por título (mangá ≠ webtoon) e o resto global. */
 class ReaderPrefs(context: Context) {
@@ -235,6 +235,9 @@ suspend fun loadReaderChapter(app: App, chapterId: Long): ReaderChapter {
     return ReaderChapter(manga, chapter, pages, ordered.getOrNull(i - 1), ordered.getOrNull(i + 1), files != null)
 }
 
+/** Reaberturas automáticas por capítulo: se nem assim o site liberar, a página dele fica na tela, com o aviso. */
+private const val MAX_AUTO_REOPENS = 2
+
 /** Modo inicial: webtoons/manhwas na vertical, HQs da esquerda para a direita, mangás da direita para a esquerda. */
 private fun guessMode(m: Manga): Mode {
     val g = (m.genre.orEmpty() + " " + m.title).lowercase()
@@ -252,11 +255,16 @@ fun ReaderScreen(chapterId: Long, onBack: () -> Unit, openChapter: (Long) -> Uni
     val curtain = LocalNav.current.curtain
     // capítulo na tela, ou um aviso no lugar dele: a cortina da troca pode abrir
     LaunchedEffect(load.data != null, load.error != null) { if (load.data != null || load.error != null) curtain.ready() }
+    // quantas vezes este capítulo já foi reaberto sozinho por causa do aviso de bloqueador do site
+    var autoReopens by remember(chapterId) { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val check = load.cause as? SiteCheckException
         if (load.data == null && load.error != null && check?.cloudflare == false) {
             // abrir de novo passa outra vez pela extensão: é a tentativa dela que costuma destravar a página do capítulo no site
-            SiteReader(check, onBack, onReopen = { id -> if (id == chapterId) load.reload() else openChapter(id) }, openChapter, onChapterShown)
+            SiteReader(
+                check, onBack, onReopen = { id -> if (id == chapterId) load.reload() else openChapter(id) }, openChapter, onChapterShown,
+                onFalseBlocker = if (autoReopens < MAX_AUTO_REOPENS) ({ autoReopens++; load.reload() }) else null,
+            )
             return@Box
         }
         // ao voltar do site, esta tela é refeita e tenta carregar o capítulo de novo sozinha
@@ -407,8 +415,9 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
     val ratios = remember(pages) { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
     val rtl = mode == Mode.RTL
     val sideways = mode == Mode.LTR || mode == Mode.RTL
-    // com movimento reduzido a página que dobra só troca, sem se deslocar
-    val folding = sideways && (pageTurn == PageTurn.FOLD || Motion.reduced)
+    // sem efeito, ou com movimento reduzido, a página que dobra só troca, sem se deslocar
+    val folding = sideways && (pageTurn != PageTurn.SLIDE || Motion.reduced)
+    fold.plain = pageTurn == PageTurn.NONE
     val density = LocalDensity.current.density
     val pull = remember { NextPull(scope, density) }
     val nav = LocalNav.current
@@ -703,7 +712,7 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
                 }
                 Text("Automático: webtoon/manhwa em rolagem contínua, HQ da esquerda para a direita e mangá da direita para a esquerda. Tiras longas são detectadas sozinhas.", color = Muted, fontSize = 12.sp)
                 if (mode != Mode.VERTICAL) {
-                    if (sideways) Option("Como a página vira") {
+                    if (sideways) Option("Efeito ao virar a página") {
                         PageTurn.entries.forEach { t -> Pill(t.label, pageTurn == t) { pageTurn = t; prefs.pageTurn = t } }
                     }
                     Toggle("Quadro a quadro: avançar passa pelos quadros antes de virar a página", guided) { guided = it; prefs.guided = it }

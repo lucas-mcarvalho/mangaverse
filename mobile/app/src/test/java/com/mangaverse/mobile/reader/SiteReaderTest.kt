@@ -19,6 +19,12 @@ class SiteReaderTest {
 
     @Test fun `pagina inicial nao tem caminho`() = listOf("https://site.org", "https://site.org/").forEach { assertEquals("", chapterPath(it)) }
 
+    @Test fun `reconhece o aviso de bloqueador do site`() {
+        assertTrue(isBlockerNotice("\"Um passo para ler.\\nBloqueador detectado\\nDesative o bloqueador neste site\""))
+        assertFalse("verificação humana", isBlockerNotice("Um passo para ler. Confirme que você é humano"))
+        assertFalse("página ainda vazia", isBlockerNotice("\"\""))
+    }
+
     @Test fun `so conta como lido no fim de uma pagina longa`() {
         assertTrue(reachedEnd(y = 28_500, screen = 1890, total = 30_000f))
         assertFalse(reachedEnd(y = 15_000, screen = 1890, total = 30_000f))

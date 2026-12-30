@@ -36,10 +36,16 @@ import kotlinx.coroutines.launch
 /** Novidades da versão para PC (tem numeração própria). A cada versão, acrescentar a nova no começo da lista. */
 val DESKTOP_VERSIONS = listOf(
     VersionNotes(
+        "1.2.0",
+        listOf(
+            "Dá para desligar o efeito de virar a página: nos ajustes do leitor, em “Efeito ao virar a página”, escolha Sem efeito.",
+        ),
+    ),
+    VersionNotes(
         "1.1.0",
         listOf(
             "A janela aparece na hora, com a abertura nova, enquanto o app se prepara. Antes nada aparecia até tudo carregar.",
-            "No leitor, a página dobra como papel e segue o mouse. Prefere como era? Nos ajustes do leitor, em “Como a página vira”, escolha Deslizar.",
+            "No leitor, a página dobra como papel e segue o mouse. Prefere como era? Nos ajustes do leitor, em “Efeito ao virar a página”, escolha Deslizar.",
             "Quadro a quadro (tecla Q): avançar passa por cada quadro antes de virar a página.",
             "Biblioteca em grade ou em lista, e um botão Continuar ao parar o mouse sobre a capa.",
             "Removeu algo do histórico sem querer? Dá para desfazer por 5 segundos.",
