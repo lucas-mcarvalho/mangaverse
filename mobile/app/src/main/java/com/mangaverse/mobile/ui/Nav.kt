@@ -6,6 +6,11 @@ import androidx.navigation.NavHostController
 
 /** Atalhos de navegação usados pelas telas. */
 class Nav(val controller: NavHostController) {
+    /** Animações que atravessam a troca de tela (desenhadas pelo [MotionHost]). */
+    val flight = CoverFlight()
+    val curtain = ChapterCurtain()
+    val theme = ThemeSpread()
+
     fun manga(id: Long) = controller.navigate("manga/$id")
     /** Abre outro título no lugar do atual (ex.: depois de trocar a fonte): "voltar" não volta para o antigo. */
     fun replaceManga(id: Long) = controller.navigate("manga/$id") { popUpTo("manga/{id}") { inclusive = true } }

@@ -4,7 +4,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { AggregatedResult, SearchResponse } from '../api/types'
-import { Badge, Cover, EmptyState, ErrorState, Spinner } from '../components/ui'
+import { Nori } from '../components/Nori'
+import { flyFrom } from '../components/TitleCard'
+import { Badge, Cover, EmptyState, ErrorState } from '../components/ui'
 import { cx } from '../lib/format'
 
 type Studio = 'marvel' | 'dc'
@@ -89,7 +91,7 @@ export default function HqsPage() {
       </div>
 
       {!q.trim() && <EmptyState title={`Escolha um personagem da ${cfg.label}`} description="Ou digite um título acima para pesquisar nas fontes de HQ." />}
-      {q.trim() && isFetching && <div className="flex items-center gap-2 text-sm text-zinc-400"><Spinner /> Pesquisando “{q}”…</div>}
+      {q.trim() && isFetching && <div className="flex items-center gap-3 text-sm text-zinc-400" role="status"><Nori pose="search" className="nori-sway w-16" /> Pesquisando “{q}”…</div>}
       {q.trim() && error && <ErrorState message="Não foi possível pesquisar agora." onRetry={() => refetch()} />}
       {q.trim() && data && !isFetching && (
         results.length === 0
@@ -100,8 +102,8 @@ export default function HqsPage() {
                 const primary = r.sources[0]
                 const to = r.libraryContentId ? `/conteudo/${r.libraryContentId}` : `/titulo/${encodeURIComponent(primary.providerCode)}/${encodeURIComponent(primary.externalId)}`
                 return (
-                  <Link key={r.key} to={to} className="group space-y-2">
-                    <Cover src={r.coverUrl} alt={r.title} className="aspect-[2/3] w-full rounded-lg transition-transform group-hover:scale-[1.02]" />
+                  <Link key={r.key} to={to} onClick={flyFrom} className="group space-y-2">
+                    <div data-cover className="transition-transform group-hover:scale-[1.02]"><Cover src={r.coverUrl} alt={r.title} className="aspect-[2/3] w-full rounded-lg" /></div>
                     <div className="line-clamp-2 text-sm font-medium text-zinc-100 group-hover:text-white">{r.title}</div>
                     <div className="flex flex-wrap gap-1">
                       {r.hasPreferredLanguage && <Badge tone="green">PT-BR</Badge>}

@@ -30,6 +30,23 @@ class VersionNotes(val version: String, val items: List<String>)
 object WhatsNew {
     val versions = listOf(
         VersionNotes(
+            "2.15.0",
+            listOf(
+                "Dá para desligar o efeito de virar a página: nos ajustes do leitor, em “Efeito ao virar a página”, escolha Sem efeito.",
+                "Mugiwaras Oficial e Leitor de Mangás: quando o site mostra “Bloqueador detectado” por engano, o app abre o capítulo de novo sozinho. Não precisa mais tocar na seta circular.",
+            ),
+        ),
+        VersionNotes(
+            "2.14.0",
+            listOf(
+                "Abertura nova: o livro da logo se abre e mostra o Início. Sem internet, o app avisa que os capítulos baixados estão prontos para ler.",
+                "No leitor, a página dobra como papel e segue o dedo. Prefere como era? Nos ajustes do leitor, em “Efeito ao virar a página”, escolha Deslizar.",
+                "Quadro a quadro, nos ajustes do leitor: avançar passa por cada quadro antes de virar a página.",
+                "No fim do capítulo, continue arrastando até completar o anel e solte para abrir o próximo.",
+                "Biblioteca em grade ou em lista. No histórico, arraste um título para o lado para remover, com 5 segundos para desfazer.",
+            ),
+        ),
+        VersionNotes(
             "2.13.0",
             listOf(
                 "A biblioteca, o histórico e os ajustes continuam salvos sozinhos na pasta Documentos/MangaVerse. As opções de salvar uma cópia e recuperar saíram dos Ajustes: se você reinstalar o app, ele pergunta na primeira abertura se quer os dados de volta.",

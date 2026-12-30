@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bell, Check, Cpu, FolderOpen, Radar, Save } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { MonitorStatus, Settings } from '../api/types'
 import { AdultModeToggle } from '../components/AdultModeToggle'
@@ -12,7 +12,8 @@ import {
   loadNotifyPrefs, notificationPermission, requestNotificationPermission, saveNotifyPrefs, showNotification, type NotifyPrefs,
 } from '../lib/browserNotifications'
 import { cx, timeAgo } from '../lib/format'
-import { ACCENTS, BACKGROUNDS, loadTheme, saveTheme, type Theme } from '../lib/theme'
+import { play, springAt, springMs } from '../lib/motion'
+import { ACCENTS, BACKGROUNDS, loadTheme, saveTheme, spreadTheme, type Theme } from '../lib/theme'
 
 const ADULT_RATINGS = ['erotica', 'pornographic']
 const RATINGS = [
@@ -199,19 +200,48 @@ function BrowserNotificationSettings({ monitorEnabled }: { monitorEnabled: boole
 
 function AppearanceSettings() {
   const [theme, setTheme] = useState(loadTheme)
-  const change = (patch: Partial<Theme>) => {
+  const change = (patch: Partial<Theme>, e: MouseEvent<HTMLElement>) => {
     const next = { ...theme, ...patch }
     setTheme(next)
-    saveTheme(next)
+    // pelo teclado o clique não tem posição: a cor sai do centro do botão
+    const box = e.currentTarget.getBoundingClientRect()
+    const [x, y] = e.detail === 0 ? [box.left + box.width / 2, box.top + box.height / 2] : [e.clientX, e.clientY]
+    spreadTheme(x, y, () => saveTheme(next))
   }
+  // o aro da cor escolhida salta de uma para a outra
+  const colors = useRef<HTMLDivElement>(null)
+  const ring = useRef<HTMLSpanElement>(null)
+  const last = useRef<{ x: number; y: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = ring.current
+    const chosen = colors.current?.querySelector<HTMLElement>('[aria-pressed=true]')
+    if (!el || !chosen) return
+    const place = () => {
+      last.current = { x: chosen.offsetLeft, y: chosen.offsetTop }
+      el.style.transform = `translate(${chosen.offsetLeft}px, ${chosen.offsetTop}px)`
+    }
+    const from = last.current
+    place()
+    const to = last.current!
+    window.addEventListener('resize', place)
+    const jump = from && (from.x !== to.x || from.y !== to.y)
+    const total = springMs('theme')
+    const run = jump ? play(el, Array.from({ length: 31 }, (_, i) => {
+      const p = springAt('theme', total * i / 30)
+      const hop = Math.sin(Math.PI * Math.min(1, Math.max(0, p))) * 16
+      return { transform: `translate(${from.x + (to.x - from.x) * p}px, ${from.y + (to.y - from.y) * p - hop}px)` }
+    }), { duration: total, easing: 'linear' }) : null
+    return () => { window.removeEventListener('resize', place); run?.cancel() }
+  }, [theme.accent])
   return (
     <div className="space-y-4">
       <div className="space-y-2 text-sm">
         <span>Cor de destaque</span>
-        <div className="flex flex-wrap gap-3">
+        <div ref={colors} className="relative flex flex-wrap gap-3">
+          <span ref={ring} className="theme-ring" aria-hidden="true" />
           {ACCENTS.map((a) => (
-            <button key={a.id} onClick={() => change({ accent: a.id })} title={a.label} aria-label={a.label}
-              className={cx('flex h-9 w-9 items-center justify-center rounded-full ring-offset-2 ring-offset-ink-850 transition-transform hover:scale-110', theme.accent === a.id && 'ring-2 ring-white')}
+            <button key={a.id} onClick={(e) => change({ accent: a.id }, e)} title={a.label} aria-label={a.label} aria-pressed={theme.accent === a.id}
+              className="flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-110"
               style={{ background: `linear-gradient(135deg, ${a.c400}, ${a.c600})` }}>
               {theme.accent === a.id && <Check className="h-4 w-4 text-white" />}
             </button>
@@ -222,7 +252,7 @@ function AppearanceSettings() {
         <span>Fundo</span>
         <div className="flex flex-wrap gap-2">
           {BACKGROUNDS.map((b) => (
-            <button key={b.id} onClick={() => change({ background: b.id })}
+            <button key={b.id} onClick={(e) => change({ background: b.id }, e)} aria-pressed={theme.background === b.id}
               className={cx('flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors', theme.background === b.id ? 'border-accent-500 text-white' : 'border-ink-600 text-zinc-300 hover:border-ink-500')}>
               <span className="h-5 w-5 rounded border border-white/20" style={{ background: `linear-gradient(135deg, ${b.ink[900]} 50%, ${b.ink[700]} 50%)` }} />
               {b.label}

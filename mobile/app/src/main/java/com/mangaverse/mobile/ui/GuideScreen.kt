@@ -1,5 +1,14 @@
 package com.mangaverse.mobile.ui
 
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -40,7 +49,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
@@ -283,7 +291,7 @@ private fun NoriSays(page: GuidePage, active: Boolean) {
     val intro = page === pages.first()
     val arrival = remember { Animatable(0f) }
     LaunchedEffect(active) {
-        if (active) arrival.animateTo(1f, spring(.66f, 290f))
+        if (active) arrival.animateTo(1f, Motion.Reorder())
     }
     val character = Modifier.size(if (intro) 174.dp else 80.dp).graphicsLayer {
         val remaining = 1f - arrival.value
@@ -477,15 +485,29 @@ private fun ThemePicker() {
     }
 }
 
-/** Bolinhas das cores de destaque; tocar troca o tema na hora. */
+/** Bolinhas das cores de destaque; tocar troca o tema, que se espalha a partir da bolinha. O anel salta para a escolhida. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccentSwatches(modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val spread = LocalNav.current.theme
+    val spots = remember { mutableStateMapOf<AccentColor, Offset>() }
+    var area by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val ring = rememberJump(spots[AppTheme.accent])
+    FlowRow(
+        modifier.onPlaced { area = it }.drawWithContent {
+            drawContent()
+            ring()?.let { drawCircle(Color.White, 19.5f.dp.toPx(), it, style = Stroke(3.dp.toPx())) }
+        },
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         AccentColor.entries.forEach { c ->
             val selected = AppTheme.accent == c
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp)) {
-                Swatch(c.main, c.light, selected) { AppTheme.updateAccent(c) }
+                val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                Swatch(c, selected, Modifier.onGloballyPositioned {
+                    here[0] = it
+                    area?.takeIf { a -> a.isAttached }?.let { a -> spots[c] = a.localPositionOf(it, Offset(it.size.width / 2f, it.size.height / 2f)) }
+                }) { spread.from(here[0]?.rectInRoot()?.center ?: Offset.Zero) { AppTheme.updateAccent(c) } }
                 Text(c.label, fontSize = 11.sp, color = if (selected) Color.White else Muted, modifier = Modifier.padding(top = 4.dp))
             }
         }
@@ -493,12 +515,11 @@ fun AccentSwatches(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Swatch(main: Color, light: Color, selected: Boolean, onClick: () -> Unit) {
+private fun Swatch(color: AccentColor, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val inset by animateDpAsState(if (selected) 5.dp else 0.dp, Motion.Theme(), label = "Cor")
     Box(
-        Modifier.size(42.dp).clip(CircleShape)
-            .border(if (selected) 3.dp else 0.dp, if (selected) Color.White else Color.Transparent, CircleShape)
-            .clickable(onClick = onClick).padding(if (selected) 5.dp else 0.dp).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(main, light))),
+        modifier.size(42.dp).clip(CircleShape).clickable(onClickLabel = "Usar a cor ${color.label}", onClick = onClick)
+            .padding(inset.coerceAtLeast(0.dp)).clip(CircleShape).background(Brush.linearGradient(listOf(color.main, color.light))),
         contentAlignment = Alignment.Center,
     ) { if (selected) Icon(Icons.Default.Check, "Selecionada", Modifier.size(18.dp), tint = Color.White) }
 }

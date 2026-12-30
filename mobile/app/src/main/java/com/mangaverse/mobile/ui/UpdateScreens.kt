@@ -1,5 +1,8 @@
 package com.mangaverse.mobile.ui
 
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.geometry.Offset
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -251,13 +254,15 @@ private fun AppearanceSettings() {
         AccentSwatches(Modifier.fillMaxWidth())
         Text("Fundo", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val spread = LocalNav.current.theme
             BackgroundTone.entries.forEach { b ->
+                val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
                 val selected = AppTheme.background == b
                 // amostra do fundo: o tom da tela com um "cartão" por cima
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(b.canvas)
+                    Modifier.weight(1f).onPlaced { here[0] = it }.clip(RoundedCornerShape(10.dp)).background(b.canvas)
                         .border(2.dp, if (selected) AccentLight else b.line, RoundedCornerShape(10.dp))
-                        .clickable { AppTheme.updateBackground(b) }.padding(8.dp),
+                        .clickable { spread.from(here[0]?.rectInRoot()?.center ?: Offset.Zero) { AppTheme.updateBackground(b) } }.padding(8.dp),
                 ) {
                     Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp)).background(b.surface2))
                     Text(b.label, fontSize = 12.sp, maxLines = 1, color = if (selected) Color.White else Muted, modifier = Modifier.padding(top = 6.dp))

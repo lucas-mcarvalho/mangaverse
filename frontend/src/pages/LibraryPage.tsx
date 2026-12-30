@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderInput, Heart, Plus, Radar, Search, Tag, Trash2 } from 'lucide-react'
+import { FolderInput, Heart, LayoutGrid, List, Plus, Radar, Search, Tag, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { Category, ContentType, ImportResult, LibraryItem, LibraryStatus } from '../api/types'
 import { DirectoryPicker } from '../components/DirectoryPicker'
+import { FlipGrid, type GridLayout } from '../components/FlipGrid'
 import { RemoveFromLibraryButton } from '../components/RemoveFromLibraryButton'
 import { Modal } from '../components/Modal'
-import { CardGrid, CardGridSkeleton, TitleCard } from '../components/TitleCard'
+import { CardGridSkeleton, GRID, TitleCard } from '../components/TitleCard'
 import { useToast } from '../components/Toast'
 import { Badge, EmptyState, ErrorState, Spinner } from '../components/ui'
 import { cx, statusLabel, typeLabel } from '../lib/format'
@@ -15,7 +16,28 @@ import { cx, statusLabel, typeLabel } from '../lib/format'
 const STATUSES: LibraryStatus[] = ['READING', 'PLAN_TO_READ', 'COMPLETED', 'PAUSED', 'DROPPED']
 const TYPES: ContentType[] = ['MANGA', 'MANHWA', 'MANHUA', 'COMIC']
 
+const LAYOUT_KEY = 'mangaverse:library:layout'
+function loadLayout(): GridLayout {
+  try { return localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'grid' } catch { return 'grid' }
+}
+
 export default function LibraryPage() {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const [layout, setLayoutState] = useState<GridLayout>(loadLayout)
+  const setLayout = (l: GridLayout) => {
+    setLayoutState(l)
+    try { localStorage.setItem(LAYOUT_KEY, l) } catch { /* só nesta sessão */ }
+  }
+  /** Atalho da capa: abre o capítulo em que a leitura parou (ou o próximo, se ele já foi lido). */
+  const resume = async (contentId: string) => {
+    try {
+      const next = (await api.get<{ chapterId: string } | ''>(`/contents/${contentId}/continue`)).data
+      navigate(next ? `/ler/${next.chapterId}` : `/conteudo/${contentId}`)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    }
+  }
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
   const type = params.get('tipo')
@@ -62,9 +84,15 @@ export default function LibraryPage() {
       </div>
 
       <div className="flex flex-col gap-3">
-        <div className="relative max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-          <input className="input pl-9" placeholder="Filtrar por título…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="flex items-center gap-2">
+          <div className="relative max-w-md flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <input className="input pl-9" placeholder="Filtrar por título…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <button className="btn-secondary p-2.5" onClick={() => setLayout(layout === 'grid' ? 'list' : 'grid')}
+            aria-label={layout === 'grid' ? 'Ver em lista' : 'Ver em grade'} title={layout === 'grid' ? 'Ver em lista' : 'Ver em grade'}>
+            {layout === 'grid' ? <List className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
+          </button>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={cx('chip', !type && 'chip-active')} onClick={() => set('tipo', null)}>Todos</button>
@@ -79,28 +107,30 @@ export default function LibraryPage() {
         </div>
       </div>
 
-      {isLoading ? <CardGridSkeleton /> : error ? <ErrorState message={errorMessage(error)} onRetry={refetch} /> : items.length === 0 ? (
-        <EmptyState title={data?.length ? 'Nenhum título com esses filtros' : 'Sua biblioteca está vazia'}
-          description={data?.length ? 'Ajuste os filtros acima.' : 'Adicione títulos pela pesquisa global ou importe seus arquivos locais.'}
-          action={!!data?.length && <button className="btn-secondary" onClick={() => { setQ(''); setParams({}) }}>Limpar filtros</button>} />
-      ) : (
-        <CardGrid>
+      {isLoading ? <CardGridSkeleton /> : error ? <ErrorState message={errorMessage(error)} onRetry={refetch} /> : (
+        <FlipGrid layout={layout} className={layout === 'grid' ? GRID : 'flex flex-col gap-2'}>
           {items.map((i) => (
-            <div key={i.entryId}>
-            <TitleCard to={`/conteudo/${i.contentId}`} title={i.title} coverUrl={i.coverUrl} type={i.type} progress={i.progressPercent}
-              badges={<>
-                {i.favorite && <Badge tone="red"><Heart className="h-3 w-3 fill-current" /></Badge>}
-                {i.monitored && <Badge tone="green"><Radar className="h-3 w-3" /></Badge>}
-              </>}
-              overlay={i.unreadChapters > 0 ? <span className="rounded-md bg-accent-600 px-1.5 py-0.5 text-[11px] font-bold text-white">{i.unreadChapters}</span> : undefined}
-              subtitle={<div className="flex justify-between gap-2">
-                <span>{statusLabel[i.status]}</span>
-                <span>{i.readChapters}/{i.totalChapters}{i.activeDownloads > 0 ? ` · ↓${i.activeDownloads}` : ''}</span>
-              </div>} />
-            <RemoveFromLibraryButton entryId={i.entryId} contentId={i.contentId} title={i.title} />
+            <div key={i.entryId} data-flip={i.entryId} className={layout === 'list' ? 'card flex items-center gap-2 p-2 pr-3' : undefined}>
+              <TitleCard layout={layout} to={`/conteudo/${i.contentId}`} title={i.title} coverUrl={i.coverUrl} type={i.type} progress={i.progressPercent}
+                onContinue={i.totalChapters > 0 ? () => resume(i.contentId) : undefined}
+                badges={<>
+                  {i.favorite && <Badge tone="red"><Heart className="h-3 w-3 fill-current" /></Badge>}
+                  {i.monitored && <Badge tone="green"><Radar className="h-3 w-3" /></Badge>}
+                </>}
+                overlay={i.unreadChapters > 0 ? <span key={i.unreadChapters} className="badge-pop inline-block rounded-md bg-accent-600 px-1.5 py-0.5 text-[11px] font-bold text-white">{i.unreadChapters}</span> : undefined}
+                subtitle={<div className={cx('flex gap-2', layout === 'grid' && 'justify-between')}>
+                  <span>{statusLabel[i.status]}</span>
+                  <span>{i.readChapters}/{i.totalChapters}{i.activeDownloads > 0 ? ` · ↓${i.activeDownloads}` : ''}</span>
+                </div>} />
+              <RemoveFromLibraryButton entryId={i.entryId} contentId={i.contentId} title={i.title} />
             </div>
           ))}
-        </CardGrid>
+        </FlipGrid>
+      )}
+      {data && items.length === 0 && (
+        <EmptyState title={data.length ? 'Nenhum título com esses filtros' : 'Sua biblioteca está vazia'}
+          description={data.length ? 'Ajuste os filtros acima.' : 'Adicione títulos pela pesquisa global ou importe seus arquivos locais.'}
+          action={!!data.length && <button className="btn-secondary" onClick={() => { setQ(''); setParams({}) }}>Limpar filtros</button>} />
       )}
 
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowDownUp, ArrowLeft, ArrowRight, ChevronRight, Eye, EyeOff, List, Maximize, Minimize, Rows3, SkipBack, SkipForward,
+  ArrowDownUp, ArrowLeft, ArrowRight, ChevronRight, Eye, EyeOff, Focus, List, Maximize, Minimize, Rows3, SkipBack, SkipForward,
   SlidersHorizontal, X, ZoomIn, ZoomOut, type LucideIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -13,6 +13,12 @@ import type { ChapterView, ContentView, ReaderChapter } from '../api/types'
 import { ErrorState, PageLoader, Spinner } from '../components/ui'
 import { cx } from '../lib/format'
 import { TranslationControls, useTranslation } from '../components/TranslationControls'
+import { PagePager, type PagerHandle } from '../components/PagePager'
+import { NEXT_PULL, NextRing, PageThumb, type RingHandle } from '../components/ReaderExtras'
+import { closeCurtain, curtainReady } from '../lib/curtain'
+import { flushRemovals } from '../lib/historyRemovals'
+import { MS, play, reducedMotion, springTiming } from '../lib/motion'
+import { findPanels, type Panel } from '../lib/panels'
 
 /* ------------------------------------------------------------------ preferências ------------------------------------------------------------------ */
 
@@ -47,9 +53,14 @@ interface Prefs {
   /** false = barras de cima e de baixo sempre visíveis; true = somem sozinhas e voltam ao mexer o mouse/tocar no centro. */
   autoHide: boolean
   double: boolean; fit: Fit; width: Width; defaultMode: Mode | null
+  /** Como a página vira nos modos Esq. → Dir. e Dir. → Esq.: dobrando como papel, deslizando ou trocando na hora, sem efeito. */
+  turn: 'fold' | 'slide' | 'none'
+  /** Quadro a quadro: a câmera passa pelos quadros antes de virar a página. */
+  guided: boolean
 }
 const DEFAULT_PREFS: Prefs = {
   bg: 'black', gap: false, tapZones: true, keepOn: true, pageNumber: true, autoHide: false, double: false, fit: 'screen', width: 'normal', defaultMode: null,
+  turn: 'fold', guided: false,
 }
 const PREFS_KEY = 'reader:prefs'
 const MAX_ZOOM = 4
@@ -114,8 +125,12 @@ export default function ReaderPage() {
   return <Reader key={data.chapterId} chapter={data} />
 }
 
-interface Zoom { s: number; x: number; y: number }
+/** `move`: como chegar lá — mola do toque duplo, câmera do quadro a quadro ou direto (pinça, roda, arrastar). */
+interface Zoom { s: number; x: number; y: number; move?: 'spring' | 'camera' }
 const NO_ZOOM: Zoom = { s: 1, x: 0, y: 0 }
+const ZOOM_MOVE = { spring: 'transform var(--spring-zoom)', camera: 'transform var(--t-panel) var(--snap)' }
+/** Quadro em pixels da tela, com a página sem zoom. */
+interface Frame { x: number; y: number; w: number; h: number }
 
 function Reader({ chapter }: { chapter: ReaderChapter }) {
   const navigate = useNavigate()
@@ -130,6 +145,9 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   useEffect(() => {
     if (!chapter.local && chapter.providerCode) saveSourcePreference(chapter.contentId, chapter.providerCode)
   }, [chapter.contentId, chapter.providerCode, chapter.local])
+
+  // abrir um capítulo cria histórico novo: uma remoção à espera do "Desfazer" vai antes
+  useEffect(() => { flushRemovals(); curtainReady() }, [])
 
   // ao sair, a página da obra volta para este capítulo
   useEffect(() => () => leftReader(chapter.contentId, chapter.chapterId), [chapter.contentId, chapter.chapterId])
@@ -148,7 +166,13 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   }
   const vertical = mode === 'vertical'
   const rtl = mode === 'rtl'
-  const double = prefs.double && (mode === 'ltr' || mode === 'rtl')
+  const sideways = mode === 'ltr' || mode === 'rtl'
+  const double = prefs.double && sideways
+  const fold = prefs.turn === 'fold' && sideways
+  const still = prefs.turn === 'none' && sideways
+  const guided = prefs.guided && !vertical
+  // um quadro só cabe na câmera com a página inteira na tela
+  const fit: Fit = guided ? 'screen' : prefs.fit
 
   // ---------- estado de leitura ----------
   const total = chapter.pageCount
@@ -163,6 +187,8 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   const [verticalZoom, setVerticalZoom] = useState(1)
   const viewportRef = useRef<HTMLDivElement>(null)
   const verticalRef = useRef<HTMLDivElement>(null)
+  const pagerRef = useRef<PagerHandle>(null)
+  const ringRef = useRef<RingHandle>(null)
 
   /** Grupos de páginas mostrados juntos: uma por vez ou duas lado a lado. A última posição é o fim do capítulo. */
   const units = useMemo(() => {
@@ -250,8 +276,44 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   // ---------- navegação ----------
   const openChapter = useCallback((id: string | null) => { if (id) navigate(`/ler/${id}`) }, [navigate])
 
+  // ---------- quadro a quadro ----------
+  const [frames, setFrames] = useState<Frame[] | null>(null)
+  const [frame, setFrame] = useState(-1)
+  const enterAtEnd = useRef(false) // voltando de página, começa pelo último quadro
+  const [pageLoads, setPageLoads] = useState(0)
+  const panelsRtl = rtl || (mode === 'paged-vertical' && chapter.defaultMode === 'rtl')
+  const showFrame = useCallback((list: Frame[], i: number) => {
+    const el = viewportRef.current
+    if (!el) return
+    setFrame(i)
+    setZoom({ ...frameZoom(list[i], el.clientWidth, el.clientHeight), move: 'camera' })
+  }, [])
+  useEffect(() => {
+    setFrames(null)
+    setFrame(-1)
+  }, [unit, guided, double, mode])
+  const [resized, setResized] = useState(0)
+  useEffect(() => {
+    if (!guided) return
+    const onResize = () => { setFrames(null); setFrame(-1); setZoom(NO_ZOOM); setResized((n) => n + 1) }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [guided])
+  useEffect(() => {
+    if (!guided || frames || unit >= units.length) return
+    // espera a página terminar de virar; a câmera parte dela inteira
+    const id = window.setTimeout(() => {
+      const list = pageFrames(viewportRef.current, unit, panelsRtl)
+      if (!list) return // página ainda carregando (pageLoads tenta de novo) ou sem quadros
+      setFrames(list)
+      showFrame(list, enterAtEnd.current ? list.length - 1 : 0)
+      enterAtEnd.current = false
+    }, still || reducedMotion() ? 0 : fold ? MS.turn : MS.screen)
+    return () => window.clearTimeout(id)
+  }, [guided, frames, unit, units.length, panelsRtl, fold, still, pageLoads, resized, showFrame])
+
   const goToUnit = useCallback((u: number) => {
-    setZoom(NO_ZOOM)
+    setZoom((z) => (z.move === 'camera' ? { ...NO_ZOOM, move: 'camera' } : NO_ZOOM))
     if (u >= units.length) setEnded(true)
     else { setEnded(false); setPage(units[Math.max(0, u)][0]) }
   }, [units])
@@ -263,15 +325,17 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
 
   const forward = useCallback(() => {
     if (vertical) scrollScreen(1)
-    else if (unit < units.length) goToUnit(unit + 1)
+    else if (guided && frames && frame < frames.length - 1) showFrame(frames, frame + 1)
+    else if (unit < units.length) { enterAtEnd.current = false; goToUnit(unit + 1) }
     else openChapter(chapter.nextChapterId)
-  }, [vertical, unit, units.length, goToUnit, scrollScreen, openChapter, chapter.nextChapterId])
+  }, [vertical, guided, frames, frame, showFrame, unit, units.length, goToUnit, scrollScreen, openChapter, chapter.nextChapterId])
 
   const backward = useCallback(() => {
     if (vertical) scrollScreen(-1)
-    else if (unit > 0) goToUnit(unit - 1)
+    else if (guided && frames && frame > 0) showFrame(frames, frame - 1)
+    else if (unit > 0) { enterAtEnd.current = true; goToUnit(unit - 1) }
     else openChapter(chapter.prevChapterId)
-  }, [vertical, unit, goToUnit, scrollScreen, openChapter, chapter.prevChapterId])
+  }, [vertical, guided, frames, frame, showFrame, unit, goToUnit, scrollScreen, openChapter, chapter.prevChapterId])
 
   const jump = useCallback((p: number) => {
     setZoom(NO_ZOOM)
@@ -291,8 +355,10 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   }, [])
 
   // ---------- zoom ----------
-  const zoomAt = useCallback((next: number, cx0?: number, cy0?: number) => {
+  const springVertical = useRef(false)
+  const zoomAt = useCallback((next: number, cx0?: number, cy0?: number, spring = false) => {
     if (vertical) {
+      springVertical.current = spring
       setVerticalZoom(Math.min(3, Math.max(1, next)))
       return
     }
@@ -302,13 +368,24 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     const h = el.clientHeight
     setZoom((z) => {
       const s = Math.min(MAX_ZOOM, Math.max(1, next))
-      if (s === 1) return NO_ZOOM
+      const move = spring ? 'spring' as const : undefined
+      if (s === 1) return spring ? { ...NO_ZOOM, move } : NO_ZOOM
       // mantém parado o ponto sob o cursor/dedos (coordenadas relativas ao centro)
       const px = (cx0 ?? w / 2) - w / 2
       const py = (cy0 ?? h / 2) - h / 2
-      return clampZoom({ s, x: px - (px - z.x) * (s / z.s), y: py - (py - z.y) * (s / z.s) }, w, h)
+      return { ...clampZoom({ s, x: px - (px - z.x) * (s / z.s), y: py - (py - z.y) * (s / z.s) }, w, h), move }
     })
   }, [vertical])
+  /** Toque duplo: aproxima o quadro tocado; sem quadro ali, o ponto. De novo, volta. */
+  const doubleTap = (x: number, y: number) => {
+    const el = viewportRef.current
+    if (!vertical && el && zoom.s === 1) {
+      const target = pageFrames(el, unit, panelsRtl)?.find((f) => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h)
+      const z = target && frameZoom(target, el.clientWidth, el.clientHeight)
+      if (z && z.s >= 1.25) { setZoom({ ...clampZoom(z, el.clientWidth, el.clientHeight), move: 'spring' }); return }
+    }
+    zoomAt(currentZoom > 1 ? 1 : (vertical ? 1.6 : DOUBLE_TAP_ZOOM), x, y, true)
+  }
   const currentZoom = vertical ? verticalZoom : zoom.s
 
   // rolagem contínua: ao mudar o zoom, continua no mesmo ponto da leitura e centraliza na horizontal
@@ -321,6 +398,11 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     const center = el.scrollTop + el.clientHeight / 2
     el.scrollTop = center * (verticalZoom / before) - el.clientHeight / 2
     el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
+    if (!springVertical.current) return
+    springVertical.current = false
+    const strip = el.firstElementChild as HTMLElement
+    const origin = `50% ${el.scrollTop + el.clientHeight / 2 - strip.offsetTop}px`
+    play(strip, [{ transform: `scale(${before / verticalZoom})`, transformOrigin: origin }, { transform: 'none', transformOrigin: origin }], springTiming('zoom'))
   }, [verticalZoom])
 
   // teclado
@@ -340,6 +422,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
         case '+': case '=': zoomAt(currentZoom + 0.5); break
         case '-': zoomAt(currentZoom - 0.5); break
         case '0': zoomAt(1); break
+        case 'q': case 'Q': if (!vertical) toggleGuidedRef.current(); break
         case 'c': case 'C': setSheet((s) => s === 'chapters' ? null : 'chapters'); break
         case 'n': case 'N': openChapter(chapter.nextChapterId); break
         case 'p': case 'P': openChapter(chapter.prevChapterId); break
@@ -382,15 +465,29 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   }, [modeMenu, prefs.tapZones, vertical, mode, rtl, forward, backward])
 
   const showUiRef = useRef(true)
-  const [drag, setDrag] = useState(0) // deslocamento do paginador enquanto arrasta (px)
+  const drag = useRef(0) // deslocamento do paginador enquanto arrasta (px)
+  const pull = useRef(0) // quanto se arrastou depois do fim do capítulo (px)
+  const setPull = (px: number) => { pull.current = Math.max(0, px); ringRef.current?.set(pull.current) }
+  /** Soltou no fim do capítulo: com o anel cheio, abre o próximo atrás da cortina. */
+  const releasePull = () => {
+    const full = pull.current >= NEXT_PULL
+    if (pull.current > 0) setPull(0)
+    if (full && chapter.nextChapterId) closeCurtain(nextNumber, () => openChapter(chapter.nextChapterId))
+    return full
+  }
+  const atBottom = () => {
+    const el = verticalRef.current
+    return !!el && !!chapter.nextChapterId && el.scrollTop + el.clientHeight >= el.scrollHeight - 2
+  }
   const gesture = useRef<{
     pointers: Map<number, { x: number; y: number }>
     start: { x: number; y: number; t: number; zoom: Zoom } | null
     moved: boolean
+    noTap: boolean
     pinch: { dist: number; zoom: Zoom } | null
     lastTap: { x: number; y: number; t: number } | null
     tapTimer: number | null
-  }>({ pointers: new Map(), start: null, moved: false, pinch: null, lastTap: null, tapTimer: null })
+  }>({ pointers: new Map(), start: null, moved: false, noTap: false, pinch: null, lastTap: null, tapTimer: null })
 
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as Element).closest('button,a,input,select,[data-no-gesture]')) return
@@ -400,13 +497,15 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     if (g.pointers.size === 1) {
       g.start = { x: e.clientX, y: e.clientY, t: Date.now(), zoom }
       g.moved = false
+      g.noTap = !!(e.target as Element).closest('[data-no-tap]')
     } else if (g.pointers.size === 2 && !vertical) {
       const [a, b] = [...g.pointers.values()]
       g.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom }
       g.moved = true
-      setDrag(0)
+      dropDrag()
     }
   }
+  const dropDrag = () => { drag.current = 0; if (pull.current) setPull(0); pagerRef.current?.release() }
 
   const onPointerMove = (e: React.PointerEvent) => {
     const g = gesture.current
@@ -415,6 +514,8 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     const el = viewportRef.current
     if (!el || vertical) {
       if (g.start && Math.hypot(e.clientX - g.start.x, e.clientY - g.start.y) > 10) g.moved = true
+      // com o dedo quem conta são os eventos de toque (abaixo): o navegador cancela estes quando começa a rolar
+      if (g.start && g.moved && e.pointerType === 'mouse' && atBottom()) setPull(g.start.y - e.clientY)
       return
     }
     const rect = el.getBoundingClientRect()
@@ -435,13 +536,19 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     if (!g.moved) {
       g.moved = true
       ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+      // pegou a página no meio do zoom animado: continua de onde ela está
+      const zoomed = el.querySelector(`[data-unit="${unit}"] > [data-zoom]`)
+      if (zoom.move && zoomed) {
+        const m = new DOMMatrixReadOnly(getComputedStyle(zoomed).transform)
+        g.start.zoom = { s: m.a, x: m.e, y: m.f }
+      }
     }
     if (g.start.zoom.s > 1) {
       setZoom(clampZoom({ ...g.start.zoom, x: g.start.zoom.x + dx, y: g.start.zoom.y + dy }, rect.width, rect.height))
-    } else if (mode === 'paged-vertical') {
-      setDrag(dy)
-    } else if (!(prefs.fit === 'width' && Math.abs(dy) > Math.abs(dx))) {
-      setDrag(dx)
+    } else if (mode === 'paged-vertical' || !(fit === 'width' && Math.abs(dy) > Math.abs(dx) && drag.current === 0)) {
+      drag.current = mode === 'paged-vertical' ? dy : dx
+      if (ended && chapter.nextChapterId) setPull(rtl ? drag.current : -drag.current)
+      pagerRef.current?.drag(drag.current, (g.start.y - rect.top) / rect.height)
     }
   }
 
@@ -459,18 +566,21 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     if (!start || !el) return
     const rect = el.getBoundingClientRect()
     if (g.moved) {
-      if (drag !== 0) {
+      const d = drag.current
+      drag.current = 0
+      if (d !== 0) {
         const size = mode === 'paged-vertical' ? rect.height : rect.width
-        const fast = Date.now() - start.t < 300 && Math.abs(drag) > 40
-        if (Math.abs(drag) > size * 0.2 || fast) {
-          // arrastar para a esquerda/para cima avança (no Dir. → Esq., arrastar para a direita)
-          const toNext = drag < 0 ? !rtl : rtl
-          if (toNext) forward(); else backward()
-        }
-        setDrag(0)
-      }
+        const fast = Date.now() - start.t < 300 && Math.abs(d) > 40
+        // arrastar para a esquerda/para cima avança (no Dir. → Esq., arrastar para a direita)
+        const toNext = d < 0 ? !rtl : rtl
+        const turned = pagerRef.current?.release() ?? 0
+        // no fim do capítulo quem decide é o anel
+        if (ended && toNext) releasePull()
+        else if (Math.abs(d) > size * 0.2 || turned > 0.2 || fast) { if (toNext) forward(); else backward() }
+      } else if (vertical && e.pointerType === 'mouse') releasePull()
       return
     }
+    if (g.noTap) return
     // toque/clique: espera um instante para saber se é um toque duplo
     const x = e.clientX - rect.left
     const y = e.clientY - rect.top
@@ -480,7 +590,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       if (g.tapTimer) window.clearTimeout(g.tapTimer)
       g.tapTimer = null
       g.lastTap = null
-      zoomAt(currentZoom > 1 ? 1 : (vertical ? 1.6 : DOUBLE_TAP_ZOOM), x, y)
+      doubleTap(x, y)
       return
     }
     g.lastTap = { x, y, t: now }
@@ -491,12 +601,37 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   const onPointerCancel = (e: React.PointerEvent) => {
     const g = gesture.current
     g.pointers.delete(e.pointerId)
-    if (g.pointers.size === 0) { g.pinch = null; g.start = null; setDrag(0) }
+    if (g.pointers.size === 0) { g.pinch = null; g.start = null; if (drag.current || (!vertical && pull.current)) dropDrag() }
   }
+
+  // rolagem contínua no toque: depois do fim, o que o dedo ainda anda enche o anel
+  const pullRef = useRef({ atBottom, setPull, releasePull })
+  pullRef.current = { atBottom, setPull, releasePull }
+  useEffect(() => {
+    const el = verticalRef.current
+    if (!vertical || !el) return
+    let base: number | null = null
+    const onMove = (e: TouchEvent) => {
+      const p = pullRef.current
+      if (e.touches.length !== 1 || !p.atBottom()) { if (base != null) p.setPull(0); base = null; return }
+      base ??= e.touches[0].clientY
+      p.setPull(base - e.touches[0].clientY)
+    }
+    const onEnd = () => { if (base != null) pullRef.current.releasePull(); base = null }
+    const onCancel = () => { if (base != null) pullRef.current.setPull(0); base = null }
+    el.addEventListener('touchmove', onMove, { passive: true })
+    el.addEventListener('touchend', onEnd)
+    el.addEventListener('touchcancel', onCancel)
+    return () => {
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('touchcancel', onCancel)
+    }
+  }, [vertical])
 
   // Roda do mouse: nos modos paginados (página cabendo na tela) aproxima direto; onde a roda rola a página
   // (rolagem contínua ou página ocupando a largura), aproxima com Ctrl. Pinça no touchpad chega como Ctrl + roda.
-  const wheelZooms = !vertical && prefs.fit === 'screen'
+  const wheelZooms = !vertical && fit === 'screen'
   useEffect(() => {
     const el = viewportRef.current
     if (!el) return
@@ -544,6 +679,13 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       ? 'Os controles agora somem sozinhos. Para trazê-los de volta, toque no olho ou no meio da tela, ou mexa o mouse.'
       : 'Controles fixos: ficam sempre visíveis.')
   }
+  const toggleGuided = () => {
+    setPrefs({ guided: !prefs.guided })
+    setZoom(NO_ZOOM)
+    setNotice(prefs.guided ? 'Quadro a quadro desligado.' : 'Quadro a quadro ligado: avançar passa pelos quadros antes de virar a página.')
+  }
+  const toggleGuidedRef = useRef(toggleGuided)
+  toggleGuidedRef.current = toggleGuided
   const barHover = {
     onMouseEnter: () => { overBars.current = true },
     onMouseLeave: () => { overBars.current = false; scheduleHide() },
@@ -553,7 +695,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
   const content = useQuery({
     queryKey: ['content', chapter.contentId],
     queryFn: async () => (await api.get<ContentView>(`/contents/${chapter.contentId}`)).data,
-    enabled: sheet === 'chapters' || ended,
+    enabled: sheet === 'chapters' || ended || (vertical && page >= total - 1),
     staleTime: 30_000,
   })
   const siblings = useMemo(() => {
@@ -565,7 +707,9 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
     return same.map((c, i) => ({ c, i })).sort((a, b) => (a.c.number ?? Infinity) - (b.c.number ?? Infinity) || a.i - b.i).map((x) => x.c)
   }, [content.data, chapter.chapterId])
   // o próximo pode vir de outra fonte (quando esta não tem o capítulo seguinte): procura em todos
-  const nextLabel = content.data?.chapters.find((c) => c.id === chapter.nextChapterId)?.label
+  const nextChapter = content.data?.chapters.find((c) => c.id === chapter.nextChapterId)
+  const nextLabel = nextChapter?.label
+  const nextNumber = nextChapter?.numberLabel ?? nextChapter?.number?.toString() ?? '→'
 
   const [sliderDrag, setSliderDrag] = useState<number | null>(null)
   const commitSlider = () => {
@@ -583,7 +727,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       <div
         ref={viewportRef}
         className="absolute inset-0"
-        style={{ touchAction: vertical ? 'pan-x pan-y' : prefs.fit === 'width' && mode !== 'paged-vertical' ? 'pan-y' : 'none' }}
+        style={{ touchAction: vertical ? 'pan-x pan-y' : fit === 'width' && mode !== 'paged-vertical' ? 'pan-y' : 'none' }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
       >
         {vertical ? (
@@ -602,19 +746,31 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
             </div>
           </div>
         ) : (
-          <Pager
-            units={units} unit={unit} drag={drag} zoom={zoom} rtl={rtl} verticalAxis={mode === 'paged-vertical'}
-            render={(u) => u >= units.length ? (
+          <PagePager
+            ref={pagerRef} count={units.length + 1} unit={unit} fold={fold} still={still} double={double} rtl={rtl} verticalAxis={mode === 'paged-vertical'} className={bg.className}
+            inner={(content, current) => (
+              <div data-zoom className="relative h-full w-full" style={{
+                transform: current && (zoom.s > 1 || zoom.move) ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : undefined,
+                transition: zoom.move && ZOOM_MOVE[zoom.move],
+              }}>
+                {content}
+                {current && guided && <span className="panel-frame" aria-hidden="true" style={frames && frame >= 0 && zoom.move === 'camera'
+                  ? { opacity: 1, transform: `translate(${frames[frame].x}px, ${frames[frame].y}px) scale(${frames[frame].w / 100}, ${frames[frame].h / 100})` } : undefined} />}
+              </div>
+            )}
+            render={(u, copy) => u >= units.length ? (
               <div className="flex h-full w-full items-center justify-center">
                 <EndPanel chapter={chapter} nextLabel={nextLabel} bg={prefs.bg} onNext={() => openChapter(chapter.nextChapterId)} />
               </div>
             ) : (
-              <UnitView pages={units[u].map((i) => ({ src: pages[i], index: i }))} rtl={rtl} fit={prefs.fit} double={double}
-                bg={prefs.bg} onRatio={onRatio} />
+              <UnitView pages={units[u].map((i) => ({ src: pages[i], index: i }))} rtl={rtl} fit={fit} double={double}
+                bg={prefs.bg} copy={copy} onRatio={onRatio} onReady={u === unit && !copy && guided ? () => setPageLoads((n) => n + 1) : undefined} />
             )}
           />
         )}
       </div>
+
+      {(ended || vertical) && chapter.nextChapterId && <NextRing ref={ringRef} label={nextNumber} vertical={vertical} />}
 
       {notice && (
         <div className="pointer-events-none absolute inset-x-0 top-1/2 z-20 flex -translate-y-1/2 justify-center px-6">
@@ -624,7 +780,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
 
       {/* número da página discreto com a interface escondida */}
       {prefs.pageNumber && !showUi && (
-        <span className="pointer-events-none absolute bottom-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] tabular-nums text-white/85">
+        <span className="pointer-events-none absolute inset-x-0 bottom-2 z-10 mx-auto w-fit animate-fade-in rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] tabular-nums text-white/85">
           {ended ? 'Fim' : `${page + 1} / ${total}`}
         </span>
       )}
@@ -638,8 +794,8 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       )}
 
       {/* barra superior */}
-      <div className={cx('absolute inset-x-0 top-0 z-20 flex items-center gap-1 bg-gradient-to-b from-black/90 to-transparent px-1 pb-5 pt-1 transition-[opacity,translate] duration-200 sm:gap-2 sm:px-2',
-        showUi ? 'opacity-100' : 'pointer-events-none opacity-0 -translate-y-4')} {...barHover}>
+      <div className={cx('absolute inset-x-0 top-0 z-20 flex items-center gap-1 bg-gradient-to-b from-black/90 to-transparent px-1 pb-5 pt-1 transition-[opacity,translate,visibility] duration-(--t-controls) ease-(--snap) sm:gap-2 sm:px-2',
+        showUi ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0 -translate-y-4')} {...barHover}>
         <Link to={`/conteudo/${chapter.contentId}`} className="rounded-full p-2.5 text-white hover:bg-white/10" title="Voltar (Esc)"><ArrowLeft className="h-5 w-5" /></Link>
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold text-white">{chapter.contentTitle}</p>
@@ -688,6 +844,12 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
             <ZoomIn className="h-5 w-5" />
           </button>
         </div>
+        {!vertical && (
+          <button className={cx('hidden rounded-full p-2.5 hover:bg-white/10 sm:block', guided ? 'text-accent-400' : 'text-white')} onClick={toggleGuided} aria-pressed={guided}
+            aria-label="Quadro a quadro" title={guided ? 'Quadro a quadro ligado (Q)' : 'Ler quadro a quadro (Q)'}>
+            <Focus className="h-5 w-5" />
+          </button>
+        )}
         <button className="hidden rounded-full p-2.5 text-white hover:bg-white/10 sm:block" onClick={toggleFullscreen} title="Tela cheia (F)">
           {fullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
         </button>
@@ -707,16 +869,19 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
       )}
 
       {/* barra inferior */}
-      <div className={cx('absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 transition-[opacity,translate] duration-200',
-        showUi ? 'opacity-100' : 'pointer-events-none opacity-0 translate-y-4')} {...barHover}>
+      <div className={cx('absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 to-transparent px-2 pb-2 pt-6 transition-[opacity,translate,visibility] duration-(--t-controls) ease-(--snap)',
+        showUi ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0 translate-y-4')} {...barHover}>
         <p className="text-center text-xs tabular-nums text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]">
           {sliderDrag != null ? `Página ${sliderDrag + 1} de ${total}` : ended ? 'Fim do capítulo' : `Página ${page + 1} de ${total}`}
         </p>
         <div className="mx-auto flex max-w-3xl items-center gap-1">
           <IconButton disabled={!chapter.prevChapterId} onClick={() => openChapter(chapter.prevChapterId)} title="Capítulo anterior (P)"><SkipBack className="h-5 w-5" /></IconButton>
-          <input type="range" min={0} max={Math.max(0, total - 1)} value={shownPage} dir={rtl ? 'rtl' : 'ltr'} aria-label="Página"
-            onChange={(e) => setSliderDrag(Number(e.target.value))} onPointerUp={commitSlider} onKeyUp={commitSlider} onBlur={commitSlider}
-            className="mx-1 h-1.5 flex-1 cursor-pointer accent-accent-500" />
+          <div className="relative mx-1 flex flex-1 items-center">
+            <PageThumb page={sliderDrag} total={total} src={sliderDrag != null ? pages[sliderDrag] : undefined} ready={sliderDrag != null && loadedPages.has(pages[sliderDrag])} rtl={rtl} />
+            <input type="range" min={0} max={Math.max(0, total - 1)} value={shownPage} dir={rtl ? 'rtl' : 'ltr'} aria-label="Página"
+              onChange={(e) => setSliderDrag(Number(e.target.value))} onPointerUp={commitSlider} onPointerCancel={commitSlider} onKeyUp={commitSlider} onBlur={commitSlider}
+              className="h-1.5 w-full cursor-pointer accent-accent-500" />
+          </div>
           <IconButton disabled={!chapter.nextChapterId} onClick={() => openChapter(chapter.nextChapterId)} title="Próximo capítulo (N)"><SkipForward className="h-5 w-5" /></IconButton>
           <IconButton onClick={() => setSheet('chapters')} title="Todos os capítulos (C)"><List className="h-5 w-5" /></IconButton>
         </div>
@@ -756,7 +921,15 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
                 <Pill active={prefs.fit === 'width'} onClick={() => setPrefs({ fit: 'width' })}>Ocupar a largura</Pill>
               </Option>
             )}
+            {sideways && (
+              <Option label="Efeito ao virar a página">
+                <Pill active={prefs.turn === 'fold'} onClick={() => setPrefs({ turn: 'fold' })}>Dobrar como papel</Pill>
+                <Pill active={prefs.turn === 'slide'} onClick={() => setPrefs({ turn: 'slide' })}>Deslizar</Pill>
+                <Pill active={prefs.turn === 'none'} onClick={() => setPrefs({ turn: 'none' })}>Sem efeito</Pill>
+              </Option>
+            )}
             <div className="space-y-1">
+              {!vertical && <Toggle label="Quadro a quadro: avançar passa pelos quadros antes de virar a página" value={prefs.guided} onChange={toggleGuided} />}
               {(mode === 'ltr' || mode === 'rtl') && <Toggle label="Duas páginas lado a lado (telas largas)" value={prefs.double} onChange={(v) => setPrefs({ double: v })} />}
               <Toggle label="Espaço entre páginas (vertical)" value={prefs.gap} onChange={(v) => setPrefs({ gap: v })} />
               <Toggle label="Tocar nas bordas para virar a página" value={prefs.tapZones} onChange={(v) => setPrefs({ tapZones: v })} />
@@ -770,7 +943,7 @@ function Reader({ chapter }: { chapter: ReaderChapter }) {
               {prefs.autoHide ? 'Mexer o mouse ou tocar no centro mostra os controles · ' : 'Controles fixos (o olho na barra de cima muda isso) · '}
               {vertical ? 'toque em cima/embaixo rola a tela' : mode === 'paged-vertical' ? 'toque em cima/embaixo troca de página' : 'toque nas laterais ou arraste para virar a página'}.
               <br />
-              Teclado: ← → / Espaço navegar · F tela cheia · + − 0 zoom · C capítulos · N/P próximo/anterior · Esc sair.
+              Teclado: ← → / Espaço navegar · F tela cheia · + − 0 zoom{vertical ? '' : ' · Q quadro a quadro'} · C capítulos · N/P próximo/anterior · Esc sair.
             </p>
           </div>
         </Sheet>
@@ -796,43 +969,56 @@ function clampZoom(z: Zoom, w: number, h: number): Zoom {
   return { s: z.s, x: Math.min(mx, Math.max(-mx, z.x)), y: Math.min(my, Math.max(-my, z.y)) }
 }
 
-/* ------------------------------------------------------------------ paginador ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ quadros ------------------------------------------------------------------ */
 
-/** Mostra a posição atual e as vizinhas lado a lado; trocar de posição desliza como no app. */
-function Pager({ units, unit, drag, zoom, rtl, verticalAxis, render }: {
-  units: number[][]; unit: number; drag: number; zoom: Zoom; rtl: boolean; verticalAxis: boolean; render: (u: number) => ReactNode
-}) {
-  const count = units.length + 1 // + fim do capítulo
-  const visible = [unit - 1, unit, unit + 1].filter((u) => u >= 0 && u < count)
-  const dir = rtl ? -1 : 1
-  return (
-    <div className="relative h-full w-full overflow-hidden">
-      {visible.map((u) => {
-        const offset = (u - unit) * 100 * (verticalAxis ? 1 : dir)
-        const transform = verticalAxis ? `translate3d(0, calc(${offset}% + ${drag}px), 0)` : `translate3d(calc(${offset}% + ${drag}px), 0, 0)`
-        return (
-          <div key={u} className={cx('absolute inset-0', drag === 0 && 'transition-transform duration-250 ease-out')} style={{ transform }} aria-hidden={u !== unit}>
-            <div className="h-full w-full" style={u === unit && zoom.s > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` } : undefined}>
-              {render(u)}
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
+const FRAME_MARGIN = 1.06
+
+/** Zoom que enche a tela com o quadro, centralizado (mesmo encostado na borda da página: o resto escurece). */
+function frameZoom(f: Frame, w: number, h: number): Zoom {
+  const s = Math.min(MAX_ZOOM, Math.max(1, Math.min(w / (f.w * FRAME_MARGIN), h / (f.h * FRAME_MARGIN))))
+  return { s, x: -s * (f.x + f.w / 2 - w / 2), y: -s * (f.y + f.h / 2 - h / 2) }
 }
 
-function UnitView({ pages, rtl, fit, double, bg, onRatio }: {
+const panelCache = new WeakMap<HTMLImageElement, { rtl: boolean; panels: Panel[] | null }>()
+
+/** Quadros da posição atual em pixels da tela, na ordem de leitura. `null` se a página não carregou ou não tem quadros. */
+function pageFrames(viewport: HTMLElement | null, unit: number, rtl: boolean): Frame[] | null {
+  const sheet = viewport?.querySelector<HTMLElement>(`[data-unit="${unit}"]`)
+  const images = [...sheet?.querySelectorAll<HTMLImageElement>('img[data-page-img]') ?? []]
+    .sort((a, b) => Number(a.dataset.pageImg) - Number(b.dataset.pageImg))
+  if (!sheet || !images.length || images.some((i) => !i.complete || !i.naturalWidth || i.offsetWidth === 0)) return null
+  let any = false
+  const frames = images.flatMap((img) => {
+    let found = panelCache.get(img)
+    if (!found || found.rtl !== rtl) panelCache.set(img, found = { rtl, panels: findPanels(img, rtl) })
+    if (found.panels) any = true
+    // offset* ignora o zoom: mede a página como ela é sem ele
+    let x = 0
+    let y = 0
+    for (let n: HTMLElement | null = img; n && n !== sheet; n = n.offsetParent as HTMLElement | null) { x += n.offsetLeft; y += n.offsetTop }
+    // ao lado de uma página com quadros, a que não tem entra inteira
+    return (found.panels ?? [{ x: 0, y: 0, w: 1, h: 1 }])
+      .map((p) => ({ x: x + p.x * img.offsetWidth, y: y + p.y * img.offsetHeight, w: p.w * img.offsetWidth, h: p.h * img.offsetHeight }))
+  })
+  return any ? frames : null
+}
+
+/* ------------------------------------------------------------------ páginas ------------------------------------------------------------------ */
+
+function UnitView({ pages, rtl, fit, double, bg, copy, onRatio, onReady }: {
   pages: { src: string; index: number }[]; rtl: boolean; fit: Fit; double: boolean; bg: Bg; onRatio: (r: number) => void
+  /** Segunda cópia da folha, usada no verso da dobra. */
+  copy?: boolean
+  onReady?: () => void
 }) {
   const ordered = rtl ? [...pages].reverse() : pages
   const width = fit === 'width'
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { ref.current?.scrollTo({ top: 0 }) }, [pages[0]?.index])
+  useEffect(() => { if (!copy) ref.current?.scrollTo({ top: 0 }) }, [pages[0]?.index, copy])
   return (
-    <div ref={ref} className={cx('flex h-full w-full justify-center', width ? 'items-start overflow-y-auto' : 'items-center')}>
+    <div ref={ref} data-scroller className={cx('flex h-full w-full justify-center', width ? 'items-start overflow-y-auto' : 'items-center')}>
       {ordered.map((p) => (
-        <PageImage key={p.src} src={p.src} index={p.index} bg={bg} eager onRatio={onRatio}
+        <PageImage key={p.src} src={p.src} index={p.index} bg={bg} eager onRatio={copy ? undefined : onRatio} onReady={onReady}
           boxClassName={cx('flex justify-center', double ? 'w-1/2' : 'w-full', !width && 'h-full items-center', double && (p === ordered[0] ? 'justify-end' : 'justify-start'))}
           imgClassName={width ? 'block w-full h-auto' : 'block max-h-full max-w-full object-contain'}
           loadingHeight="100%" />
@@ -843,11 +1029,14 @@ function UnitView({ pages, rtl, fit, double, bg, onRatio }: {
 
 /* ------------------------------------------------------------------ peças ------------------------------------------------------------------ */
 
-function PageImage({ src, index, bg, imgClassName, boxClassName, loadingHeight, eager, onRatio }: {
+/** Páginas que já apareceram nesta sessão: abrem sem passar pelo "carregando". */
+const loadedPages = new Set<string>()
+
+function PageImage({ src, index, bg, imgClassName, boxClassName, loadingHeight, eager, onRatio, onReady }: {
   src: string; index: number; bg: Bg; imgClassName: string; boxClassName?: string; loadingHeight: string; eager?: boolean
-  onRatio?: (ratio: number) => void
+  onRatio?: (ratio: number) => void; onReady?: () => void
 }) {
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
+  const [state, setState] = useState<'loading' | 'ok' | 'error'>(() => loadedPages.has(src) ? 'ok' : 'loading')
   const [attempt, setAttempt] = useState(0)
   const fg = BG[bg].fg
   if (state === 'error') {
@@ -864,10 +1053,12 @@ function PageImage({ src, index, bg, imgClassName, boxClassName, loadingHeight, 
     <div className={cx('relative', boxClassName)}>
       {/* enquanto carrega, a imagem ocupa o espaço do marcador (assim o carregamento sob demanda funciona) */}
       <img
-        src={attempt ? `${src}${src.includes('?') ? '&' : '?'}r=${attempt}` : src} alt={`Página ${index + 1}`} draggable={false}
-        loading={eager ? 'eager' : 'lazy'} decoding="async"
+        src={attempt ? `${src}${src.includes('?') ? '&' : '?'}r=${attempt}` : src} alt={`Página ${index + 1}`} draggable={false} data-page-img={index}
+        loading={eager ? 'eager' : 'lazy'} decoding={state === 'ok' ? 'sync' : 'async'}
         onLoad={(e) => {
           setState('ok')
+          loadedPages.add(src)
+          onReady?.()
           const img = e.currentTarget
           if (onRatio && img.naturalWidth > 0) onRatio(img.naturalHeight / img.naturalWidth)
         }}
@@ -887,7 +1078,7 @@ function PageImage({ src, index, bg, imgClassName, boxClassName, loadingHeight, 
 
 function EndPanel({ chapter, nextLabel, bg, onNext }: { chapter: ReaderChapter; nextLabel?: string; bg: Bg; onNext: () => void }) {
   return (
-    <div className="flex max-w-md flex-col items-center gap-3 p-6 text-center" data-no-gesture>
+    <div className="flex max-w-md flex-col items-center gap-3 p-6 text-center" data-no-tap>
       <p className={cx('text-lg font-bold', bg === 'white' ? 'text-black' : 'text-white')}>Fim de {chapter.label}</p>
       <p className="text-sm text-zinc-500">Marcado como lido.</p>
       {chapter.nextChapterId ? (
@@ -950,7 +1141,7 @@ function ChapterList({ chapter, chapters, loading, error, onPick }: {
 function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 animate-fade-in" onClick={onClose}>
-      <div className="relative max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border-t border-ink-700 bg-ink-850 pt-3 text-zinc-100 shadow-2xl"
+      <div className="relative reader-sheet max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border-t border-ink-700 bg-ink-850 pt-3 text-zinc-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}>
         <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-zinc-600" />
         <button className="absolute right-3 top-2 rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Fechar">

@@ -19,10 +19,20 @@ automático de novos capítulos.
 | ![Biblioteca com filtros e progresso](docs/screenshots/biblioteca.jpg) | ![Página do título com status, monitoramento e fontes](docs/screenshots/titulo.jpg) |
 | **Capítulos com busca, ordem e uma versão por capítulo** | **Leitor** |
 | ![Lista de capítulos com busca e ordenação](docs/screenshots/capitulos.jpg) | ![Leitor de página única](docs/screenshots/leitor.jpg) |
+| **Biblioteca em lista** | **A página dobra como papel** |
+| ![Biblioteca em lista, com o botão Continuar](docs/screenshots/biblioteca-lista.jpg) | ![Página do leitor sendo virada](docs/screenshots/leitor-dobra.jpg) |
 | **Fontes e extensões (Suwayomi/Keiyoushi)** | **Configurações** |
 | ![Gerenciamento de fontes e extensões](docs/screenshots/fontes.jpg) | ![Configurações de armazenamento, downloads e monitoramento](docs/screenshots/configuracoes.jpg) |
 
 <p align="center"><img src="docs/screenshots/mobile.jpg" alt="Biblioteca e leitor no celular" width="520"></p>
+
+### App Android
+
+Funciona sem o servidor. Veja [mobile/README.md](mobile/README.md).
+
+| Início | Biblioteca | Título | Leitor |
+|---|---|---|---|
+| ![Início do app Android](mobile/docs/screenshots/inicio.jpg) | ![Biblioteca do app Android](mobile/docs/screenshots/biblioteca.jpg) | ![Página do título no app Android](mobile/docs/screenshots/titulo.jpg) | ![Página dobrando no leitor do app Android](mobile/docs/screenshots/leitor-dobra.jpg) |
 
 ---
 
@@ -302,8 +312,9 @@ banco de dados nem do backend acima. Tem as telas do app Android e usa as mesmas
 3. Instale uma extensão e comece a ler. Para trazer a biblioteca do celular, escolha o arquivo
    `MangaVerse-backup` da pasta Documentos/MangaVerse dele na primeira abertura.
 
-- **Leitor:** setas, Page Up/Down, roda do mouse e `Ctrl` + roda para o zoom; `F11` para tela cheia, `Esc` para sair dela.
-- **Sites com verificação ou login:** o app abre uma janela do Edge; você faz a verificação e ele usa os cookies dela.
+- **Leitor:** setas, Page Up/Down, roda do mouse e `Ctrl` + roda para o zoom; `F11` para tela cheia, `Esc` para sair dela,
+  `Q` para o quadro a quadro. O efeito ao virar a página (dobrar, deslizar ou sem efeito) fica nos ajustes do leitor.
+- **Sites com verificação ou login:** o app abre uma janela do Edge; você faz a verificação, fecha a janela e ele usa os cookies dela.
   Extensões que precisam de um navegador embutido (MangaFire, Blitz Toons, Funktoon) não funcionam no PC.
 - **Dados:** `%LOCALAPPDATA%\MangaVerse` (biblioteca, extensões, capítulos baixados e o programa em `programa`).
   Para remover tudo, feche o app e apague essa pasta e o `.exe`.
@@ -374,10 +385,12 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
    permite notificações em HTTPS ou em `localhost`.
 9. **Configurações → Aparência**: 8 cores de destaque e 3 tons de fundo (escuro, AMOLED, azul-noite), as mesmas do
    app Android. Na página do título, clique na capa para vê-la em tela cheia com zoom.
-10. Já tem arquivos? **Minha Biblioteca → Importar arquivos locais** e escolha a pasta.
-11. Na lista de capítulos, use a **busca** (número como `105` ou `cap 105`, ou parte do título/grupo) e alterne entre
+10. **Minha Biblioteca** aparece em grade ou em lista (botão ao lado do filtro; a escolha fica salva). Ao remover um título do
+   histórico, dá para desfazer por 5 segundos. Com as animações reduzidas no sistema, nada se desloca na tela.
+11. Já tem arquivos? **Minha Biblioteca → Importar arquivos locais** e escolha a pasta.
+12. Na lista de capítulos, use a **busca** (número como `105` ou `cap 105`, ou parte do título/grupo) e alterne entre
    **mais antigos** e **mais recentes primeiro** — a ordem escolhida é lembrada.
-12. Faltando capítulos? Na página do título, **Encontrar mais fontes** procura a mesma obra nas outras
+13. Faltando capítulos? Na página do título, **Encontrar mais fontes** procura a mesma obra nas outras
    fontes habilitadas e vincula as que trazem capítulos legíveis que você ainda não tem. Por padrão a lista mostra
    **uma versão por capítulo** (baixada > legível no idioma preferido > legível em outro idioma > link oficial).
 
@@ -387,10 +400,14 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
   botão de modo da barra de cima. O modo fica salvo por título; nos ajustes dá para fixar o modo dos títulos novos. No
   automático, o modo vem do tipo (manhwa na rolagem contínua, HQ da esquerda para a direita, mangá da direita para a
   esquerda) e tiras longas passam sozinhas para a rolagem contínua.
-- As páginas deslizam ao virar: arraste, toque/clique nas bordas ou use o teclado.
+- **Efeito ao virar a página** (nos ajustes, para os modos esquerda → direita e direita → esquerda): **dobrar como papel**
+  (padrão), **deslizar** ou **sem efeito**. Vire arrastando, tocando/clicando nas bordas ou pelo teclado.
+- **Quadro a quadro** (nos ajustes ou na tecla `Q`): avançar passa por cada quadro antes de virar a página. Se os quadros
+  não forem reconhecidos, a página aparece inteira.
+- No fim do capítulo, continue arrastando até completar o anel e solte para abrir o **próximo capítulo**.
 - **Zoom**: roda do mouse sobre a página (nos modos paginados) ou sobre a lupa da barra de cima, `Ctrl` + roda, pinça,
   toque/clique duplo ou `+`/`−`/`0`. Com zoom, arraste para mover a página.
-- Barra de baixo com a página atual, controle de página, capítulo anterior/próximo e a **lista de capítulos** (também
+- Barra de baixo com a página atual, controle de página (com a miniatura ao arrastar), capítulo anterior/próximo e a **lista de capítulos** (também
   na tecla `C`), que mostra o que já foi lido e onde você parou.
 - Os controles ficam **sempre visíveis**; o botão de olho na barra de cima faz com que sumam sozinhos. Para
   trazê-los de volta: mexa o mouse, toque no botão flutuante (que os fixa de novo) ou no meio da tela.
@@ -400,7 +417,7 @@ idiomas preferidos (padrão `pt-br, en`) e classificação de conteúdo do Manga
 - Pré-carrega as próximas páginas e o começo do próximo capítulo; ao terminar, o capítulo é marcado como lido.
 
 Atalhos: `←`/`→` navegam (respeitando a direção), `Espaço`/`PgDn` avançam, `F` tela cheia, `+`/`−`/`0` zoom,
-`C` capítulos, `N`/`P` próximo/anterior capítulo, `Esc` volta.
+`C` capítulos, `Q` quadro a quadro, `N`/`P` próximo/anterior capítulo, `Esc` volta.
 
 ### Comunidades de HQs em PT-BR
 

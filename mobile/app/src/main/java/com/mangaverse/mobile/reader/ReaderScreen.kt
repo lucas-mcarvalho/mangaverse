@@ -1,5 +1,13 @@
 package com.mangaverse.mobile.reader
 
+import kotlinx.coroutines.flow.first
+import com.mangaverse.mobile.ui.Motion
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.aspectRatio
@@ -13,7 +21,6 @@ import android.app.Activity
 import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
@@ -137,6 +144,9 @@ enum class Mode(val label: String, val hint: String) {
 
 enum class Background(val label: String, val color: Color) { BLACK("Preto", Color.Black), GRAY("Cinza", Color(0xFF26262E)), WHITE("Branco", Color.White) }
 
+/** Como a página vira nos modos para os lados. */
+enum class PageTurn(val label: String) { FOLD("Dobrar"), SLIDE("Deslizar"), NONE("Sem efeito") }
+
 /** Preferências do leitor: modo por título (mangá ≠ webtoon) e o resto global. */
 class ReaderPrefs(context: Context) {
     private val p = context.getSharedPreferences("reader", Context.MODE_PRIVATE)
@@ -168,6 +178,13 @@ class ReaderPrefs(context: Context) {
     var pageNumber: Boolean
         get() = p.getBoolean("pageNumber", true)
         set(v) = p.edit().putBoolean("pageNumber", v).apply()
+    var pageTurn: PageTurn
+        get() = runCatching { PageTurn.valueOf(p.getString("turn", null)!!) }.getOrDefault(PageTurn.FOLD)
+        set(v) = p.edit().putString("turn", v.name).apply()
+    /** Quadro a quadro: avançar passa pelos quadros da página antes de virar. */
+    var guided: Boolean
+        get() = p.getBoolean("guided", false)
+        set(v) = p.edit().putBoolean("guided", v).apply()
     /** Ler sem as opções na tela. Só muda quando a pessoa pede: as opções nunca somem sozinhas. */
     var hideControls: Boolean
         get() = p.getBoolean("hideControls", false)
@@ -218,6 +235,9 @@ suspend fun loadReaderChapter(app: App, chapterId: Long): ReaderChapter {
     return ReaderChapter(manga, chapter, pages, ordered.getOrNull(i - 1), ordered.getOrNull(i + 1), files != null)
 }
 
+/** Reaberturas automáticas por capítulo: se nem assim o site liberar, a página dele fica na tela, com o aviso. */
+private const val MAX_AUTO_REOPENS = 2
+
 /** Modo inicial: webtoons/manhwas na vertical, HQs da esquerda para a direita, mangás da direita para a esquerda. */
 private fun guessMode(m: Manga): Mode {
     val g = (m.genre.orEmpty() + " " + m.title).lowercase()
@@ -232,11 +252,19 @@ private fun guessMode(m: Manga): Mode {
 fun ReaderScreen(chapterId: Long, onBack: () -> Unit, openChapter: (Long) -> Unit, onChapterShown: (Long) -> Unit = {}) {
     val app = LocalContext.current.app
     val load = rememberLoad(chapterId) { loadReaderChapter(app, chapterId) }
+    val curtain = LocalNav.current.curtain
+    // capítulo na tela, ou um aviso no lugar dele: a cortina da troca pode abrir
+    LaunchedEffect(load.data != null, load.error != null) { if (load.data != null || load.error != null) curtain.ready() }
+    // quantas vezes este capítulo já foi reaberto sozinho por causa do aviso de bloqueador do site
+    var autoReopens by remember(chapterId) { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val check = load.cause as? SiteCheckException
         if (load.data == null && load.error != null && check?.cloudflare == false) {
             // abrir de novo passa outra vez pela extensão: é a tentativa dela que costuma destravar a página do capítulo no site
-            SiteReader(check, onBack, onReopen = { id -> if (id == chapterId) load.reload() else openChapter(id) }, openChapter, onChapterShown)
+            SiteReader(
+                check, onBack, onReopen = { id -> if (id == chapterId) load.reload() else openChapter(id) }, openChapter, onChapterShown,
+                onFalseBlocker = if (autoReopens < MAX_AUTO_REOPENS) ({ autoReopens++; load.reload() }) else null,
+            )
             return@Box
         }
         // ao voltar do site, esta tela é refeita e tenta carregar o capítulo de novo sozinha
@@ -295,6 +323,8 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
     var tapZones by remember { mutableStateOf(prefs.tapZones) }
     var keepOn by remember { mutableStateOf(prefs.keepOn) }
     var pageNumber by remember { mutableStateOf(prefs.pageNumber) }
+    var pageTurn by remember { mutableStateOf(prefs.pageTurn) }
+    var guided by remember { mutableStateOf(prefs.guided) }
     // opções (barras de cima e de baixo): fixas na tela, ou escondidas até a pessoa pedir de volta
     var ui by remember { mutableStateOf(!prefs.hideControls) }
     var topBar by remember { mutableIntStateOf(0) }
@@ -378,28 +408,78 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
 
     // ---------- navegação ----------
     val pager = rememberPagerState(initialPage = start) { total + 1 } // última "página" = fim do capítulo
+    val fold = remember { FoldState(total + 1, start) }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
     val zoom = remember { ZoomState() }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val ratios = remember(pages) { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
     val rtl = mode == Mode.RTL
+    val sideways = mode == Mode.LTR || mode == Mode.RTL
+    // sem efeito, ou com movimento reduzido, a página que dobra só troca, sem se deslocar
+    val folding = sideways && (pageTurn != PageTurn.SLIDE || Motion.reduced)
+    fold.plain = pageTurn == PageTurn.NONE
+    val density = LocalDensity.current.density
+    val pull = remember { NextPull(scope, density) }
+    val nav = LocalNav.current
 
-    fun forward() = scope.launch {
-        if (mode == Mode.VERTICAL) list.animateScrollBy(viewport.height * .8f)
-        else if (pager.currentPage < total) pager.animateScrollToPage(pager.currentPage + 1)
-        else nextId?.let(openChapter)
+    // quadro a quadro: quadros da página atual, em frações dela; null = página inteira
+    val guiding = guided && mode != Mode.VERTICAL
+    val finder = remember(pages) { PanelFinder(ctx, pages) }
+    // no modo vertical por páginas vale a ordem que o título pede
+    val panelsRtl = rtl || (mode == Mode.PAGED_VERTICAL && guessMode(chapter.manga) == Mode.RTL)
+    var frames by remember { mutableStateOf<List<Rect>?>(null) }
+    var frame by remember { mutableIntStateOf(0) }
+    val fromEnd = remember { booleanArrayOf(false) }
+    fun panelOnScreen(p: Int, r: Rect): Rect {
+        val at = fitted(ratios[p], androidx.compose.ui.geometry.Size(viewport.width.toFloat(), viewport.height.toFloat()))
+        return Rect(at.left + r.left * at.width, at.top + r.top * at.height, at.left + r.right * at.width, at.top + r.bottom * at.height)
     }
-    fun backward() = scope.launch {
-        if (mode == Mode.VERTICAL) list.animateScrollBy(-viewport.height * .8f)
-        else if (pager.currentPage > 0) pager.animateScrollToPage(pager.currentPage - 1)
-        else prevId?.let(openChapter)
+    fun showFrame(i: Int) {
+        val r = frames?.getOrNull(i) ?: return
+        frame = i
+        zoom.focus(scope, panelOnScreen(page, r))
     }
-    fun jump(p: Int) = scope.launch {
+
+    fun position() = if (folding) fold.current else pager.targetPage
+    fun flip(to: Int) {
         zoom.reset()
-        if (mode == Mode.VERTICAL) list.scrollToItem(itemOfPage(p)) else pager.scrollToPage(p)
+        frames = null
+        if (folding) fold.turnTo(to, scope) else scope.launch { pager.animateScrollToPage(to, animationSpec = Motion.ease(Motion.SCREEN)) }
+    }
+    fun forward() {
+        val f = frames
+        when {
+            mode == Mode.VERTICAL -> scope.launch { list.animateScrollBy(viewport.height * .8f, Motion.ease(Motion.SCREEN)) }
+            guiding && !ended && f != null && frame < f.lastIndex -> showFrame(frame + 1)
+            position() < total -> { fromEnd[0] = false; flip(position() + 1) }
+            else -> nextId?.let(openChapter)
+        }
+    }
+    fun backward() {
+        val f = frames
+        when {
+            mode == Mode.VERTICAL -> scope.launch { list.animateScrollBy(-viewport.height * .8f, Motion.ease(Motion.SCREEN)) }
+            guiding && !ended && f != null && frame > 0 -> showFrame(frame - 1)
+            position() > 0 -> { fromEnd[0] = true; flip(position() - 1) }
+            else -> prevId?.let(openChapter)
+        }
+    }
+    fun jump(p: Int) {
+        zoom.reset()
+        fromEnd[0] = false
+        if (folding) fold.snapTo(p) else scope.launch { if (mode == Mode.VERTICAL) list.scrollToItem(itemOfPage(p)) else pager.scrollToPage(p) }
     }
 
-    // página atual a partir do paginador/lista
-    LaunchedEffect(mode) {
+    LaunchedEffect(mode, folding) {
+        // ao trocar de modo, mantém a página
+        zoom.reset()
+        zoom.horizontalOnly = mode == Mode.VERTICAL
+        when {
+            mode == Mode.VERTICAL -> list.scrollToItem(itemOfPage(page))
+            folding -> fold.snapTo(page)
+            else -> pager.scrollToPage(page)
+        }
+        // página atual a partir do paginador/lista
         if (mode == Mode.VERTICAL) {
             snapshotFlow {
                 val info = list.layoutInfo
@@ -410,14 +490,40 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
                 if (i >= total) ended = true else page = i
             }
         } else {
-            snapshotFlow { pager.currentPage }.collect { i ->
+            snapshotFlow { if (folding) fold.current else pager.currentPage }.collect { i ->
                 zoom.reset()
                 if (i >= total) ended = true else { page = i; ended = false }
             }
         }
     }
-    // ao trocar de modo, mantém a página
-    LaunchedEffect(mode) { zoom.reset(); zoom.horizontalOnly = mode == Mode.VERTICAL; if (mode == Mode.VERTICAL) list.scrollToItem(itemOfPage(page)) else pager.scrollToPage(page) }
+
+    LaunchedEffect(guiding, page, ended, panelsRtl, folding, viewport, ratios[page]) {
+        frames = null
+        if (!guiding) { zoom.reset(); return@LaunchedEffect }
+        // a imagem define onde a página está na tela: sem ela não há o que enquadrar
+        if (ended || ratios[page] == null) return@LaunchedEffect
+        val found = finder.of(page, panelsRtl)
+        // a câmera só anda depois que a página pousa
+        snapshotFlow { fold.turn == null && !pager.isScrollInProgress }.first { it }
+        if (found == null) return@LaunchedEffect
+        frames = found
+        showFrame(if (fromEnd[0]) found.lastIndex else 0)
+        finder.of(page + 1, panelsRtl) // a próxima já fica pronta
+    }
+
+    // fim do capítulo: continuar arrastando enche o anel do próximo
+    val nextLabel = chapter.next?.let { n -> if (n.number >= 0) (if (n.number % 1f == 0f) "${n.number.toInt()}" else "${n.number}") else n.name.take(8) }.orEmpty()
+    SideEffect {
+        pull.enabled = nextId != null
+        pull.onOpen = { nextId?.let { id -> nav.curtain.close(nextLabel) { openChapter(id) } } }
+    }
+    val pullScroll = remember(mode) {
+        when (mode) {
+            Mode.LTR -> pull.connection({ -it.x }) { Offset(-it, 0f) }
+            Mode.RTL -> pull.connection({ it.x }) { Offset(it, 0f) }
+            else -> pull.connection({ -it.y }) { Offset(0f, -it) }
+        }
+    }
 
     // teclas de volume (descer = avançar)
     val activity = ctx as? MainActivity
@@ -442,16 +548,36 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         }
     }
 
+    fun onDoubleTap(at: Offset) {
+        if (zoom.zoomed || mode == Mode.VERTICAL || ended) return zoom.toggle(scope, at)
+        val p = page
+        scope.launch {
+            val panel = finder.of(p, panelsRtl)?.map { panelOnScreen(p, it) }?.firstOrNull { it.contains(at) }
+            if (p == page) zoom.toggle(scope, at, panel)
+        }
+    }
+    // com a câmera num quadro, arrastar passa para o quadro seguinte em vez de levantar a página
+    val swiped = remember { floatArrayOf(0f) }
+    val swipe = rememberDraggableState { d -> swiped[0] += if (rtl) d else -d }
+
     Box(
         Modifier.fillMaxSize().background(bg.color).onSizeChanged { viewport = it; zoom.size = it }
+            .then(with(pull) { Modifier.watchFinger() }).nestedScroll(pullScroll)
             .zoomGestures(zoom) { dy -> list.dispatchRawDelta(-dy) }
-            .readerTaps(zoom, scope, ::onTap),
+            .readerTaps(::onTap, ::onDoubleTap)
+            .draggable(
+                swipe, if (mode == Mode.PAGED_VERTICAL) Orientation.Vertical else Orientation.Horizontal, enabled = zoom.frame != null,
+                onDragStarted = { swiped[0] = 0f },
+                onDragStopped = { if (swiped[0] > 40 * density) forward() else if (swiped[0] < -40 * density) backward() },
+            ),
     ) {
         if (mode == Mode.VERTICAL) {
             VerticalReader(list, pages, entries, layouts, chapter, zoom, gap, bg, openChapter, ::onTall)
         } else {
-            PagedReader(pager, pages, chapter, zoom, rtl, mode == Mode.PAGED_VERTICAL, bg, openChapter, ::onTall)
+            PagedReader(pager, fold.takeIf { folding }, pull, pages, ratios, chapter, zoom, rtl, mode == Mode.PAGED_VERTICAL, bg, openChapter, ::onTall)
         }
+
+        NextRing(pull, nextLabel, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp))
 
         notice?.let { msg ->
             Text(
@@ -485,8 +611,8 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         // barra superior
         AnimatedVisibility(
             ui,
-            enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { -it / 2 },
-            exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { -it / 2 },
+            enter = fadeIn(Motion.fade(Motion.CONTROLS)) + slideInVertically(Motion.ease(Motion.CONTROLS)) { -it / 2 },
+            exit = fadeOut(Motion.fade(Motion.CONTROLS)) + slideOutVertically(Motion.ease(Motion.CONTROLS)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(
@@ -530,8 +656,8 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
         // barra inferior
         AnimatedVisibility(
             ui,
-            enter = fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 2 },
-            exit = fadeOut(tween(120)) + slideOutVertically(tween(150)) { it / 2 },
+            enter = fadeIn(Motion.fade(Motion.CONTROLS)) + slideInVertically(Motion.ease(Motion.CONTROLS)) { it / 2 },
+            exit = fadeOut(Motion.fade(Motion.CONTROLS)) + slideOutVertically(Motion.ease(Motion.CONTROLS)) { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             var drag by remember { mutableFloatStateOf(-1f) }
@@ -549,6 +675,11 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
                     }
                     // em RTL o controle também vai da direita para a esquerda
                     val shown = if (drag >= 0) drag else page.toFloat()
+                    Box(Modifier.weight(1f)) {
+                    if (drag >= 0) {
+                        val part = drag / (total - 1).coerceAtLeast(1)
+                        PageThumb(pages, drag.toInt().coerceIn(0, total - 1), if (rtl) 1f - part else part, Modifier.align(Alignment.TopStart))
+                    }
                     Slider(
                         value = if (rtl) (total - 1 - shown) else shown,
                         onValueChange = { v -> drag = if (rtl) (total - 1 - v) else v },
@@ -556,8 +687,8 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
                         valueRange = 0f..(total - 1).coerceAtLeast(1).toFloat(),
                         steps = (total - 2).coerceIn(0, 200),
                         colors = SliderDefaults.colors(thumbColor = AccentLight, activeTrackColor = Accent, inactiveTrackColor = Color.White.copy(alpha = .25f), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
-                        modifier = Modifier.weight(1f),
                     )
+                    }
                     IconButton({ nextId?.let(openChapter) }, enabled = nextId != null) {
                         Icon(Icons.Default.SkipNext, "Próximo capítulo", tint = if (nextId != null) Color.White else Color.Gray)
                     }
@@ -580,6 +711,12 @@ private fun Reader(chapter: ReaderChapter, onBack: () -> Unit, openChapter: (Lon
                     Mode.entries.forEach { m -> Pill(m.label, defaultMode == m) { defaultMode = m; prefs.defaultMode = m } }
                 }
                 Text("Automático: webtoon/manhwa em rolagem contínua, HQ da esquerda para a direita e mangá da direita para a esquerda. Tiras longas são detectadas sozinhas.", color = Muted, fontSize = 12.sp)
+                if (mode != Mode.VERTICAL) {
+                    if (sideways) Option("Efeito ao virar a página") {
+                        PageTurn.entries.forEach { t -> Pill(t.label, pageTurn == t) { pageTurn = t; prefs.pageTurn = t } }
+                    }
+                    Toggle("Quadro a quadro: avançar passa pelos quadros antes de virar a página", guided) { guided = it; prefs.guided = it }
+                }
                 Option("Fundo") {
                     Background.entries.forEach { b -> Pill(b.label, bg == b) { bg = b; prefs.background = b } }
                 }
@@ -682,26 +819,28 @@ private fun PagePlaceholder(index: Int, height: androidx.compose.ui.unit.Dp, bg:
 
 @Composable
 private fun PagedReader(
-    pager: PagerState, pages: List<Any>, chapter: ReaderChapter, zoom: ZoomState, rtl: Boolean, vertical: Boolean, bg: Background,
+    pager: PagerState, fold: FoldState?, pull: NextPull, pages: List<Any>, ratios: MutableMap<Int, Float>, chapter: ReaderChapter, zoom: ZoomState, rtl: Boolean, vertical: Boolean, bg: Background,
     openChapter: (Long) -> Unit, onTall: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = with(LocalDensity.current) { maxWidth.roundToPx() }
         val h = with(LocalDensity.current) { maxHeight.roundToPx() }
-        val content: @Composable androidx.compose.foundation.pager.PagerScope.(Int) -> Unit = { i ->
+        val content: @Composable (Int) -> Unit = { i ->
             if (i >= pages.size) {
                 EndPanel(chapter, bg, openChapter, Modifier.fillMaxSize())
             } else {
                 // só a página atual recebe o zoom
-                val current = pager.currentPage == i
+                val current = (fold?.current ?: pager.currentPage) == i
                 Box(Modifier.fillMaxSize().then(if (current) Modifier.zoomLayer(zoom) else Modifier), contentAlignment = Alignment.Center) {
                     // decodifica com o dobro da tela para o zoom continuar nítido
-                    PageImage(pages[i], i, Modifier.fillMaxSize(), ContentScale.Fit, Size(w * 2, h * 2), null, bg) { ratio -> if (ratio >= TALL_RATIO) onTall() }
+                    PageImage(pages[i], i, Modifier.fillMaxSize(), ContentScale.Fit, Size(w * 2, h * 2), null, bg) { ratio -> ratios[i] = ratio; if (ratio >= TALL_RATIO) onTall() }
                 }
             }
         }
-        if (vertical) androidx.compose.foundation.pager.VerticalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoom.zoomed, beyondViewportPageCount = 1, key = { it }, pageContent = content)
-        else HorizontalPager(pager, Modifier.fillMaxSize(), reverseLayout = rtl, userScrollEnabled = !zoom.zoomed, beyondViewportPageCount = 1, key = { it }, pageContent = content)
+        val free = !zoom.zoomed && zoom.frame == null
+        if (fold != null) FoldPager(fold, rtl, bg.color, free, ratios::get, pull, content)
+        else if (vertical) androidx.compose.foundation.pager.VerticalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = free, beyondViewportPageCount = 1, key = { it }) { content(it) }
+        else HorizontalPager(pager, Modifier.fillMaxSize(), reverseLayout = rtl, userScrollEnabled = free, beyondViewportPageCount = 1, key = { it }) { content(it) }
     }
 }
 

@@ -1,5 +1,7 @@
 package com.mangaverse.desktop.ui
 
+import com.mangaverse.mobile.ui.Motion
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -146,3 +148,17 @@ fun Modifier.mouseDrag(state: ScrollableState): Modifier = composed {
 }
 
 fun Modifier.horizontalScroll(state: ScrollState): Modifier = mouseDrag(state).foundationHorizontal(state)
+
+/** Destaque do Início: arrastar com o mouse troca a capa, como o dedo no celular. */
+fun pagerDrag(pager: PagerState): Modifier = Modifier.composed {
+    val scope = rememberCoroutineScope()
+    draggable(rememberDraggableState { pager.dispatchRawDelta(-it) }, Orientation.Horizontal, onDragStopped = { v ->
+        val moved = pager.currentPage + pager.currentPageOffsetFraction - pager.settledPage
+        val step = when {
+            moved > .15f || v < -900f -> 1
+            moved < -.15f || v > 900f -> -1
+            else -> 0
+        }
+        scope.launch { pager.animateScrollToPage((pager.settledPage + step).coerceIn(0, pager.pageCount - 1), animationSpec = Motion.ease(Motion.SPOTLIGHT)) }
+    })
+}

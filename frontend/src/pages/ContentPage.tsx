@@ -1,14 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  BookOpen, Check, CheckCheck, Crosshair, Download, ExternalLink, Eye, EyeOff, HardDrive, Heart, Link2, Loader2, Play, Plus,
+  BookOpen, Check, CheckCheck, Crosshair, Download, ExternalLink, Eye, EyeOff, HardDrive, Link2, Loader2, Play, Plus,
   Layers, Radar, RefreshCw, Search, Sparkles, Trash2, Unlink,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
-import type { Category, ChapterView, CheckResult, ContentView, EnqueueResult, FindSourcesResult, LibraryStatus, SearchResponse, Settings } from '../api/types'
+import type { Category, ChapterView, CheckResult, ContentView, DownloadView, EnqueueResult, FindSourcesResult, LibraryStatus, SearchResponse, Settings } from '../api/types'
 import { ChapterControls, matchesChapter, useChapterControls } from '../components/ChapterControls'
 import { ZoomableCover } from '../components/CoverViewer'
+import { DownloadButton } from '../components/DownloadProgress'
+import { FavoriteButton } from '../components/FavoriteButton'
+import { Hero } from '../components/Hero'
 import { Modal } from '../components/Modal'
 import { SourceHuntPanel } from '../components/SourceHuntPanel'
 import { TranslationControls } from '../components/TranslationControls'
@@ -18,8 +21,7 @@ import { groupByVolume } from '../lib/chapters'
 import { NextReleaseRow } from '../components/NextReleaseRow'
 import { takeLeftChapter } from '../lib/lastRead'
 import { loadSourcePreference, saveSourcePreference } from '../lib/sourcePreference'
-import { cx, downloadStatusLabel, formatBytes, formatDate, languageLabel, publicationLabel, statusLabel, timeAgo, typeLabel } from '../lib/format'
-import { Hero } from './RemoteTitlePage'
+import { cx, formatBytes, formatDate, languageLabel, publicationLabel, statusLabel, timeAgo, typeLabel } from '../lib/format'
 
 const STATUSES: LibraryStatus[] = ['READING', 'PLAN_TO_READ', 'COMPLETED', 'PAUSED', 'DROPPED']
 
@@ -46,6 +48,14 @@ export default function ContentPage() {
     queryFn: async () => (await api.get<ContentView>(`/contents/${contentId}`)).data,
     refetchInterval: (q) => q.state.data?.chapters.some((c) => c.downloadStatus === 'QUEUED' || c.downloadStatus === 'DOWNLOADING') ? 3000 : false,
   })
+  // progresso de cada capítulo na fila, só enquanto houver algum
+  const downloading = !!data?.chapters.some((c) => c.downloadStatus === 'QUEUED' || c.downloadStatus === 'DOWNLOADING')
+  const { data: queue } = useQuery({
+    queryKey: ['downloads'],
+    queryFn: async () => (await api.get<DownloadView[]>('/downloads')).data,
+    enabled: downloading, refetchInterval: downloading ? 1500 : false,
+  })
+  const progress = useMemo(() => new Map((queue ?? []).map((d) => [d.chapterId, d.progress])), [queue])
   const { data: categories } = useQuery({ queryKey: ['categories'], queryFn: async () => (await api.get<Category[]>('/library/categories')).data })
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: async () => (await api.get<Settings>('/settings')).data })
   const { data: next } = useQuery({
@@ -170,8 +180,8 @@ export default function ContentPage() {
 
   return (
     <div className="space-y-8">
-      <Hero coverUrl={data.coverUrl}>
-        <ZoomableCover src={data.coverUrl} alt={data.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
+      <Hero coverUrl={data.coverUrl} title={data.title}>
+        <ZoomableCover landing src={data.coverUrl} alt={data.title} className="h-72 w-48 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div className="flex flex-wrap gap-1.5">
             <Badge tone={comic ? 'blue' : 'accent'}>{typeLabel[data.type]}</Badge>
@@ -193,9 +203,7 @@ export default function ContentPage() {
             {readingTarget && <Link to={`/ler/${readingTarget.chapterId}`} className="btn-primary"><Play className="h-4 w-4 fill-current" /> {data.readChapters > 0 || readingTarget.page > 0 ? 'Continuar' : 'Começar'}: {readingTarget.label}</Link>}
             {!lib && <button className="btn-primary" onClick={() => addToLibrary.mutate()}><Plus className="h-4 w-4" /> Adicionar à biblioteca</button>}
             {lib && (
-              <button aria-pressed={lib.favorite} className={cx('btn-secondary favorite-btn', lib.favorite && 'text-pink-accent')} onClick={() => updateEntry.mutate({ favorite: !lib.favorite })}>
-                <Heart className={cx('h-4 w-4', lib.favorite && 'fill-current')} /> {lib.favorite ? 'Favorito' : 'Favoritar'}
-              </button>
+              <FavoriteButton favorite={lib.favorite} onChange={(v) => updateEntry.mutate({ favorite: v })} />
             )}
             <button className="btn-secondary" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
               <RefreshCw className={cx('h-4 w-4', refresh.isPending && 'animate-spin')} /> Atualizar
@@ -316,7 +324,7 @@ export default function ContentPage() {
         <ChapterControls {...controls} comic={comic} />
 
         {selected.size > 0 && (
-          <div className="sticky top-16 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-accent-500/40 bg-ink-800/95 px-4 py-2.5 shadow-xl backdrop-blur animate-fade-in">
+          <div className="sticky top-30 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-accent-500/40 bg-ink-800/95 px-4 py-2.5 shadow-xl backdrop-blur animate-fade-in">
             <span className="text-sm">{selected.size} selecionado(s)</span>
             <button className="btn-primary py-1.5" onClick={() => enqueue.mutate([...selected])}><Download className="h-4 w-4" /> Baixar</button>
             <button className="btn-secondary py-1.5" onClick={() => markRead.mutate({ ids: [...selected], read: true })}><Eye className="h-4 w-4" /> Marcar lido</button>
@@ -357,11 +365,8 @@ export default function ContentPage() {
                       </button>
                     ) : null
                   })()}
-                  {c.downloaded && <Badge tone="green"><HardDrive className="h-3 w-3" /> No disco</Badge>}
-                  {c.downloadStatus && <Badge tone={c.downloadStatus === 'FAILED' ? 'red' : 'accent'}>{c.downloadStatus === 'DOWNLOADING' && <Spinner className="h-3 w-3" />}{downloadStatusLabel[c.downloadStatus]}</Badge>}
-                  {c.downloadable && !c.downloaded && !c.downloadStatus && (
-                    <button className="btn-ghost p-1.5" title="Baixar" onClick={() => enqueue.mutate([c.id])}><Download className="h-4 w-4" /></button>
-                  )}
+                  <DownloadButton downloadable={c.downloadable} downloaded={c.downloaded} status={c.downloadStatus} progress={progress.get(c.id)}
+                    label={c.label} onDownload={() => enqueue.mutate([c.id])} />
                   {(c.readable || c.downloaded) && (c.language?.startsWith('en') || c.providerCode === 'local' || !c.language) && (
                     <TranslationControls chapterId={c.id} label={c.label} />
                   )}

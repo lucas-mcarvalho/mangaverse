@@ -68,7 +68,7 @@ fun DownloadsScreen() {
         )
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             items(queue, key = { it.chapterId }) { t ->
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.animateItem(Motion.fade(), Motion.Reorder(), Motion.fade(Motion.EXIT)).fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(t.mangaTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(t.chapterName, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -81,6 +81,7 @@ fun DownloadsScreen() {
                             DownloadTask.State.ERROR -> Text("Falhou: ${t.error}", color = Color(0xFFF87171), fontSize = 12.sp, maxLines = 2)
                         }
                     }
+                    if (t.state == DownloadTask.State.RUNNING) LeafBox(t.done, Modifier.padding(start = 12.dp))
                     if (t.state == DownloadTask.State.ERROR) IconButton({ app.downloads.retry(t.chapterId) }) { Icon(Icons.Default.Refresh, "Tentar de novo") }
                     IconButton({ app.downloads.cancel(t.chapterId) }) { Icon(Icons.Default.Close, "Cancelar") }
                 }

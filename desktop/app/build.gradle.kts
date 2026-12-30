@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val appVersion = "1.0.0"
+val appVersion = "1.2.0"
 val compose = "1.13.0"
 val coil = "3.6.3"
 val okhttp = "5.5.1"
@@ -69,13 +69,31 @@ val edits: Map<String, Edits.() -> Unit> = mapOf(
             |        scroll = { dy -> scope.launch { list.animateScrollBy(viewport.height * dy) } },
             |        first = { jump(0) }, last = { jump(total - 1) },
             |        nextChapter = { nextId?.let(openChapter) }, prevChapter = { prevId?.let(openChapter) },
-            |        toggleControls = { showControls(!ui) }, zoom = zoom, enabled = !chapterList && !settings && !modeMenu,
+            |        toggleControls = { showControls(!ui) }, toggleGuided = { guided = !guided; prefs.guided = guided }, zoom = zoom, enabled = !chapterList && !settings && !modeMenu,
             |    )
             |
             |""".trimMargin())
-        swap(".readerTaps(zoom, scope, ::onTap),", ".readerTaps(zoom, scope, ::onTap)\n            .then(com.mangaverse.desktop.ui.readerWheel(mode == Mode.VERTICAL, zoom, { forward() }, { backward() })),")
+        swap(".readerTaps(::onTap, ::onDoubleTap)\n", ".readerTaps(::onTap, ::onDoubleTap)\n            .then(com.mangaverse.desktop.ui.readerWheel(mode == Mode.VERTICAL, zoom, { forward() }, { backward() }))\n")
         swap("                Toggle(\"Virar página com as teclas de volume\", volumeKeys) { volumeKeys = it; prefs.volumeKeys = it }\n", "")
-        swap("Gestos: pinça ou toque duplo para zoom ·", "Teclado: setas, espaço e Page Up/Down viram a página; Ctrl + setas troca de capítulo; O esconde as opções; F11 é tela cheia; Esc volta. Ctrl + roda do mouse ou clique duplo dá zoom ·")
+        swap("Gestos: pinça ou toque duplo para zoom ·", "Teclado: setas, espaço e Page Up/Down viram a página; Ctrl + setas troca de capítulo; O esconde as opções; Q liga o quadro a quadro; F11 é tela cheia; Esc volta. Ctrl + roda do mouse ou clique duplo dá zoom ·")
+    },
+    "com/mangaverse/mobile/reader/ReaderExtras.kt" to {
+        swap("ImageRequest.Builder(ctx)", "ImageRequest.Builder(coil3.PlatformContext.INSTANCE)")
+    },
+    "com/mangaverse/mobile/ui/CoverPixels.kt" to {
+        dropImports("coil3.imageLoader", "coil3.request.allowHardware")
+        swap("ImageRequest.Builder(context)", "ImageRequest.Builder(coil3.PlatformContext.INSTANCE)")
+        swap(".allowHardware(false)", "")
+        swap("context.imageLoader", "coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)")
+        swap("image.asPainter(context)", "image.asPainter(coil3.PlatformContext.INSTANCE)")
+    },
+    "com/mangaverse/mobile/ui/Network.kt" to {
+        dropImports("android.net.")
+        cut("    val manager = context", "}", "    return com.mangaverse.desktop.ui.offline()\n")
+    },
+    "com/mangaverse/mobile/ui/CatalogScreens.kt" to {
+        // o mouse não arrasta o destaque sozinho
+        swap("            state = pager, contentPadding", "            modifier = Modifier.then(com.mangaverse.desktop.ui.pagerDrag(pager)), state = pager, contentPadding")
     },
     "com/mangaverse/mobile/ui/HomeScreen.kt" to {
         cut("private enum class Tab(", "@Composable\nfun DownloadsAction(")

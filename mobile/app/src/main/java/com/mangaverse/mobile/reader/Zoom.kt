@@ -1,7 +1,17 @@
 package com.mangaverse.mobile.reader
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
+import kotlinx.coroutines.Job
+import com.mangaverse.mobile.ui.Motion
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -49,8 +59,22 @@ class ZoomState {
         return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
     }
 
+    /** Quadro em destaque na leitura quadro a quadro, em pixels da área; o resto escurece ([dim]). */
+    var frame by mutableStateOf<Rect?>(null)
+        private set
+    var dim by mutableFloatStateOf(0f)
+        private set
+    private var job: Job? = null
+
+    private fun stop() {
+        job?.cancel()
+        frame = null
+        dim = 0f
+    }
+
     /** Aplica pinça em torno de `centroid` (coordenadas da área) e arrasto. Devolve o deslocamento vertical não usado. */
     fun transform(zoom: Float, pan: Offset, centroid: Offset): Float {
+        stop()
         val newScale = (scale * zoom).coerceIn(1f, MAX_ZOOM)
         val center = Offset(size.width / 2f, size.height / 2f)
         // mantém o ponto sob os dedos no lugar ao mudar o zoom
@@ -63,36 +87,64 @@ class ZoomState {
         return if (horizontalOnly) pan.y else 0f
     }
 
-    private val anim = Animatable(0f)
-
-    /** Duplo toque: aproxima no ponto tocado ou volta ao tamanho normal. */
-    fun toggle(scope: CoroutineScope, at: Offset) {
-        val from = scale
+    private fun move(scope: CoroutineScope, toScale: Float, toOffset: Offset, toFrame: Rect?, spec: FiniteAnimationSpec<Float>) {
+        job?.cancel()
+        val fromScale = scale
         val fromOffset = offset
-        val to = if (zoomed) 1f else DOUBLE_TAP_ZOOM
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val target = if (to == 1f) Offset.Zero else clamp((center - at) * (to - 1), to)
-        scope.launch {
-            anim.snapTo(0f)
-            anim.animateTo(1f) {
-                val t = value
-                scale = from + (to - from) * t
-                offset = fromOffset + (target - fromOffset) * t
+        val fromFrame = frame ?: toFrame
+        val fromDim = dim
+        val toDim = if (toFrame != null) FRAME_DIM else 0f
+        frame = fromFrame
+        job = scope.launch {
+            animate(0f, 1f, animationSpec = spec) { t, _ ->
+                scale = (fromScale + (toScale - fromScale) * t).coerceAtLeast(1f)
+                offset = fromOffset + (toOffset - fromOffset) * t
+                if (fromFrame != null) frame = lerp(fromFrame, toFrame ?: fromFrame, t)
+                dim = (fromDim + (toDim - fromDim) * t).coerceIn(0f, 1f)
             }
+            frame = toFrame
         }
     }
 
+    private fun scaleFor(r: Rect) = (minOf(size.width / r.width.coerceAtLeast(1f), size.height / r.height.coerceAtLeast(1f)) * .94f).coerceIn(1f, MAX_ZOOM)
+    private fun centerOn(r: Rect, s: Float) = (Offset(size.width / 2f, size.height / 2f) - r.center) * s
+
+    /** Duplo toque: aproxima o quadro tocado ([panel]) ou, sem ele, o ponto; com zoom, volta ao tamanho normal. */
+    fun toggle(scope: CoroutineScope, at: Offset, panel: Rect? = null) {
+        if (zoomed) return move(scope, 1f, Offset.Zero, null, Motion.Zoom())
+        val s = panel?.let(::scaleFor)?.takeIf { it > 1.15f }
+        if (panel != null && s != null) return move(scope, s, clamp(centerOn(panel, s), s), null, Motion.Zoom())
+        val center = Offset(size.width / 2f, size.height / 2f)
+        move(scope, DOUBLE_TAP_ZOOM, clamp((center - at) * (DOUBLE_TAP_ZOOM - 1), DOUBLE_TAP_ZOOM), null, Motion.Zoom())
+    }
+
+    /** Câmera da leitura quadro a quadro: enquadra [panel] e escurece o resto. */
+    fun focus(scope: CoroutineScope, panel: Rect) {
+        val s = scaleFor(panel)
+        move(scope, s, centerOn(panel, s), panel, Motion.ease(Motion.PANEL))
+    }
+
     fun reset() {
+        stop()
         scale = 1f
         offset = Offset.Zero
     }
 }
+
+private const val FRAME_DIM = .75f
 
 fun Modifier.zoomLayer(state: ZoomState) = graphicsLayer {
     scaleX = state.scale
     scaleY = state.scale
     translationX = state.offset.x
     translationY = state.offset.y
+}.drawWithContent {
+    drawContent()
+    val f = state.frame
+    if (f != null && state.dim > 0f) {
+        val rest = Path().apply { fillType = PathFillType.EvenOdd; addRect(Rect(Offset.Zero, size)); addRect(f) }
+        drawPath(rest, Color.Black.copy(alpha = state.dim))
+    }
 }
 
 /**
@@ -105,7 +157,7 @@ fun Modifier.zoomGestures(state: ZoomState, onVerticalPan: ((Float) -> Unit)? = 
         do {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val fingers = event.changes.count { it.pressed }
-            if (fingers >= 2 || (state.zoomed && fingers == 1)) {
+            if (fingers >= 2 || (state.zoomed && state.frame == null && fingers == 1)) {
                 val zoom = if (fingers >= 2) event.calculateZoom() else 1f
                 val pan = event.calculatePan()
                 val centroid = event.calculateCentroid(useCurrent = true)
@@ -120,9 +172,9 @@ fun Modifier.zoomGestures(state: ZoomState, onVerticalPan: ((Float) -> Unit)? = 
 }
 
 /** Toques: simples (zonas de navegação/menu) e duplo (zoom). */
-fun Modifier.readerTaps(state: ZoomState, scope: CoroutineScope, onTap: (Offset, IntSize) -> Unit) = pointerInput(state) {
-    detectTapGestures(
-        onDoubleTap = { state.toggle(scope, it) },
-        onTap = { onTap(it, size) },
-    )
+@Composable
+fun Modifier.readerTaps(onTap: (Offset, IntSize) -> Unit, onDoubleTap: (Offset) -> Unit): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    val double by rememberUpdatedState(onDoubleTap)
+    return pointerInput(Unit) { detectTapGestures(onDoubleTap = { double(it) }, onTap = { tap(it, size) }) }
 }

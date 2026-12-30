@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api, errorMessage } from '../api/client'
 import type { ExtensionSearchResponse, ExtensionSearchRow } from '../api/types'
+import { Nori } from '../components/Nori'
 import { useToast } from '../components/Toast'
 import { Badge, Cover, EmptyState, ErrorState, ProgressBar, Spinner } from '../components/ui'
 import { cx, languageLabel, timeAgo } from '../lib/format'
@@ -123,12 +124,15 @@ export default function ExtensionSearchPage() {
             {search.finishedAt && <span className="text-xs text-zinc-500">{timeAgo(search.finishedAt)}</span>}
           </div>
           {active && (
-            <div className="space-y-1.5">
+            <div className="flex items-center gap-3">
+            <Nori pose="search" className="nori-sway w-14" />
+            <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex justify-between gap-2 text-xs text-zinc-400">
                 <span className="truncate">{search.currentSource ? <>Testando <span className="text-zinc-200">{search.currentSource}</span></> : 'Preparando…'}</span>
                 <span className="shrink-0">{search.done} de {search.total || '…'}</span>
               </div>
               <ProgressBar value={progress} />
+            </div>
             </div>
           )}
           {search.error && <p className="text-sm text-red-300">{search.error}</p>}

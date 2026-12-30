@@ -1,5 +1,20 @@
 package com.mangaverse.mobile.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.background
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -454,15 +469,18 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
         val failed = sources.filter { results[it.id] is SearchState.Failed }
 
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-            if (pending > 0) item {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AccentLight)
+            if (pending > 0) item(key = "pending") {
+                Row(Modifier.animateItem(Motion.fade(), Motion.Reorder(), Motion.fade()).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SwayingNori(Pose.SEARCH, Modifier.size(56.dp))
                     Text("  Pesquisando em $pending fonte(s)…", color = Muted, fontSize = 13.sp)
                 }
             }
-            items(withResults, key = { it.id }) { s ->
-                val list = (results[s.id] as SearchState.Done).mangas
-                Column(Modifier.padding(top = 8.dp)) {
+            item(key = "sources") { SourceSeals(sources, results) }
+            // as que já responderam e, embaixo, o esqueleto das próximas
+            val waiting = sources.filter { results[it.id] == null || results[it.id] == SearchState.Loading }.take(3)
+            items(withResults + waiting, key = { it.id }) { s ->
+                val list = (results[s.id] as? SearchState.Done)?.mangas.orEmpty()
+                SkeletonCut(list.isNotEmpty(), Modifier.animateItem(Motion.fade(), Motion.Reorder(), Motion.fade()).fillMaxWidth(), skeleton = { ResultSkeleton() }) { Column(Modifier.padding(top = 8.dp)) {
                     Row(Modifier.fillMaxWidth().clickable { nav.source(s.id) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text("${s.lang.uppercase()} · ${list.size}", color = Muted, fontSize = 12.sp)
@@ -470,7 +488,7 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
                     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(list, key = { it.url }) { m -> TitleCard(m.title, s.id, m.thumbnail_url, width = 104.dp) { openRemote(app, nav, s.id, m, scope) } }
                     }
-                }
+                } }
             }
             if (pending == 0 && withResults.isEmpty()) item {
                 EmptyState("Nada encontrado", "Nenhuma fonte instalada encontrou “$query”. Procure nas extensões que você ainda não instalou.", Modifier.height(260.dp)) {
@@ -493,6 +511,45 @@ fun GlobalSearchScreen(initial: String, inTab: Boolean = false, goToExtensions: 
                 }
             }
         }
+    }
+}
+
+/** Um selo por fonte: girando enquanto ela não responde; depois, quantos títulos achou. */
+@Composable
+private fun SourceSeals(sources: List<CatalogueSource>, results: Map<Long, SearchState>) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(sources, key = { it.id }) { s ->
+            val state = results[s.id] ?: SearchState.Loading
+            val tone by animateColorAsState(when (state) { is SearchState.Done -> AccentLight; is SearchState.Failed -> Color(0xFFF87171); else -> Muted }, Motion.ease(Motion.SCREEN), label = "Selo")
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Surface2).padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AnimatedContent(
+                    state::class, transitionSpec = { (scaleIn(Motion.Badge(), initialScale = .3f) + fadeIn(Motion.fade())) togetherWith fadeOut(Motion.fade()) },
+                    contentAlignment = Alignment.Center, label = "Selo",
+                ) { kind ->
+                    when (kind) {
+                        SearchState.Done::class -> Icon(Icons.Default.Check, "Respondeu", Modifier.size(16.dp), tint = AccentLight)
+                        SearchState.Failed::class -> Icon(Icons.Default.Close, "Falhou", Modifier.size(16.dp), tint = Color(0xFFF87171))
+                        else -> CircularProgressIndicator(Modifier.padding(1.dp).size(14.dp), strokeWidth = 2.dp, color = Muted)
+                    }
+                }
+                Text("  " + s.name + if (state is SearchState.Done) " · ${state.mangas.size}" else "", color = tone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Lugar de uma fileira de resultados que ainda não chegou. */
+@Composable
+private fun ResultSkeleton() {
+    Column(Modifier.padding(top = 8.dp).clipToBounds()) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).size(120.dp, 14.dp).clip(RoundedCornerShape(4.dp)).background(Surface2))
+        Row(Modifier.padding(horizontal = 12.dp).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(12) { Box(Modifier.width(104.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(5.dp)).background(Surface2)) }
+        }
+        Box(Modifier.height(44.dp))
     }
 }
 

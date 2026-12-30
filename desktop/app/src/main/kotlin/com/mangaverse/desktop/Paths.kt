@@ -25,6 +25,9 @@ object Paths {
 
     fun askWipe(dir: File) { wipeMark(dir).writeText("") }
 
+    /** A próxima abertura apaga tudo: nada guardado antes vale, nem o tamanho da janela. */
+    fun wipeAsked(dir: File) = wipeMark(dir).isFile
+
     /** Pedido de "Apagar todos os dados" feito na execução anterior. */
     fun wipeIfAsked(dir: File) {
         if (!wipeMark(dir).isFile) return

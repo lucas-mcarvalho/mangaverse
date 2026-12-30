@@ -78,8 +78,11 @@ import com.mangaverse.mobile.ui.LocalNav
 import com.mangaverse.mobile.ui.Muted
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 /** Caminho da página de um capítulo, sem domínio, barra final, parâmetros nem âncora: reconhece o mesmo capítulo em outro endereço do site. */
 internal fun chapterPath(url: String): String =
@@ -89,11 +92,17 @@ internal fun chapterPath(url: String): String =
 internal fun reachedEnd(y: Int, screen: Int, total: Float): Boolean = total >= screen * 5f && y + screen >= total - screen * 1.5f
 
 /**
+ * O site acusou um bloqueador de anúncios. O app não bloqueia nada: a Cloudflare do site é que recusa o arquivo que ele
+ * usa no teste, e isso volta sempre que a liberação dele vence (algumas horas).
+ */
+internal fun isBlockerNotice(pageText: String): Boolean = "bloqueador detectado" in pageText.lowercase()
+
+/**
  * Lê o capítulo na página do próprio site, dentro do leitor, para as fontes que não entregam as páginas ao app.
  * O site aparece como é, com os anúncios e a verificação dele; do app são as barras, a troca de capítulo e o histórico.
  */
 @Composable
-fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -> Unit, openChapter: (Long) -> Unit, onChapterShown: (Long) -> Unit) {
+fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -> Unit, openChapter: (Long) -> Unit, onChapterShown: (Long) -> Unit, onFalseBlocker: (() -> Unit)?) {
     val ctx = LocalContext.current
     val app = ctx.app
     val nav = LocalNav.current
@@ -165,6 +174,21 @@ fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -
         onDispose { view.keepScreenOn = false; closePopup() }
     }
     LaunchedEffect(Unit) { shown(check.chapter) }
+
+    // o aviso só aparece depois da verificação humana, que pode levar tempo: confere enquanto a página do capítulo está aberta
+    val falseBlocker by rememberUpdatedState(onFalseBlocker)
+    LaunchedEffect(web) {
+        val w = web ?: return@LaunchedEffect
+        while (falseBlocker != null) {
+            delay(1500)
+            // só no capítulo que a tela abriu: se a pessoa navegou no site, reabrir a tiraria de onde está
+            if (popup != null || chapter.id != check.chapter.id || chapterPath(w.url.orEmpty()) != chapterPath(check.url)) continue
+            if (isBlockerNotice(w.pageText())) {
+                falseBlocker?.invoke()
+                break
+            }
+        }
+    }
 
     BackHandler(canGoBack) { web?.goBack() }
     BackHandler(popup != null) { popup?.let { if (it.canGoBack()) it.goBack() else closePopup() } }
@@ -289,6 +313,11 @@ fun SiteReader(check: SiteCheckException, onBack: () -> Unit, onReopen: (Long) -
     }
 
     if (chapterList) ChapterListSheet(check.manga, chapter.id, onClose = { chapterList = false }) { id -> chapterList = false; if (id != chapter.id) openChapter(id) }
+}
+
+/** Texto visível na página. */
+private suspend fun WebView.pageText(): String = suspendCancellableCoroutine { c ->
+    evaluateJavascript("document.body ? document.body.innerText.slice(0, 4000) : ''") { if (c.isActive) c.resume(it.orEmpty()) }
 }
 
 /** Só navega em páginas da web: links para abrir outros apps (loja, intent) são ignorados, para o anúncio não tirar a pessoa da leitura. */

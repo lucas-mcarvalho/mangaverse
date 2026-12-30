@@ -1,5 +1,56 @@
 # Notas de versão
 
+## 2026-12-30 — Desligar o efeito de virar a página (web 0.12.0, Android 2.15.0, Windows 1.2.0)
+
+### Novidades
+
+- **Efeito ao virar a página**, nos ajustes do leitor (antes "Como a página vira"): Dobrar, Deslizar ou **Sem efeito**, em que
+  a página troca na hora.
+
+### Correções no Android
+
+- **O aviso "Bloqueador detectado" voltava** no Mugiwaras Oficial e no Leitor de Mangás. O app não bloqueia anúncios: o
+  próprio site recusa o arquivo que usa nesse teste, e a liberação dele vence em algumas horas. Agora o app percebe o
+  aviso e abre o capítulo de novo sozinho, até duas vezes, sem precisar da seta circular.
+- No Android 8 a 11, sair pelo botão voltar só esconde o app, e ele reabre na hora.
+
+### Correções no Windows
+
+- Ao sair do app, a janela do navegador usada na verificação dos sites volta a fechar junto (parou na 1.1.0).
+- Um erro na tela agora encerra o app com um aviso, em vez de deixá-lo aberto sem janela.
+
+## 2026-12-30 — Animações e abertura (web 0.11.0, Android 2.14.0, Windows 1.1.0)
+
+### Novidades nos três
+
+- **A página dobra como papel** nos modos Esq. → Dir. e Dir. → Esq. e segue o dedo ou o mouse. Nos ajustes do leitor dá para
+  voltar a "Deslizar".
+- **Quadro a quadro** (desligado por padrão, nos ajustes do leitor; tecla Q no computador): avançar passa pelos quadros antes
+  de virar a página. Sem quadros reconhecíveis, a página aparece inteira.
+- **Próximo capítulo arrastando:** no fim, continue arrastando até completar o anel e solte.
+- **Miniatura da página** ao arrastar a barra do leitor.
+- **Biblioteca em grade ou em lista**, com a escolha salva.
+- **Desfazer** por 5 segundos ao remover do histórico, com as datas de leitura de volta.
+- A capa voa da grade até a página do título, que ganha a cor dela.
+- Com as animações desligadas no sistema, nada se desloca.
+
+### Android
+
+- **Abertura:** o ícone vira o livro da logo, que se abre e revela o Início. Só aparece com o app fechado.
+- Aberto por uma notificação, o app vai direto para o título.
+- Sem internet, avisa que os capítulos baixados estão prontos para ler.
+- Boas-vindas, guia, novidades, pedido de notificações e atualização aparecem um de cada vez.
+- A hora e a bateria ficam legíveis com o celular no modo claro.
+
+### Windows
+
+- **A janela aparece antes de o app terminar de carregar**, com a abertura.
+- A barra lateral cabe inteira em janelas baixas.
+
+### Atualizar a web
+
+`docker compose up -d --build`. O banco não muda.
+
 ## 2026-12-27 — Dados numa pasta, sem exportar, e apagar tudo (Android 2.13.0)
 
 ### Novidades
