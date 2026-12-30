@@ -1,7 +1,6 @@
 package com.mangaverse.mobile.ui
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas as Drawing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -76,7 +75,7 @@ fun Modifier.inkPanel(): Modifier = drawWithCache {
 fun Modifier.coverTap(onClick: () -> Unit): Modifier {
     val touch = remember { MutableInteractionSource() }
     val down by touch.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (down) .96f else 1f, spring(.75f, 750f), label = "Toque na capa")
+    val scale by animateFloatAsState(if (down) .96f else 1f, Motion.ease(Motion.TAP), label = "Toque na capa")
     return graphicsLayer { scaleX = scale; scaleY = scale }
         .clickable(interactionSource = touch, indication = ripple(), onClick = onClick)
 }

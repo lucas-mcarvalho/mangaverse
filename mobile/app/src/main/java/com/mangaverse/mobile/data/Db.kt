@@ -373,8 +373,26 @@ class Db(context: Context) : SQLiteOpenHelper(context, "mangaverse.db", null, 5)
         }
     }
 
-    suspend fun clearHistory(mangaId: Long) = io {
+    /** Tira o título do histórico. Devolve quando cada capítulo tinha sido lido, para [restoreHistory]. */
+    suspend fun clearHistory(mangaId: Long): Map<Long, Long> = io {
+        val dates = rawQuery("SELECT id, last_read FROM chapter WHERE manga_id = ? AND last_read > 0", arrayOf(mangaId.toString()))
+            .use { c -> c.list { it.long("id") to it.long("last_read") } }.toMap()
         update("chapter", ContentValues().apply { put("last_read", 0) }, "manga_id = ?", arrayOf(mangaId.toString()))
+        changed()
+        dates
+    }
+
+    /** Desfaz [clearHistory]. Um capítulo lido de novo nesse meio-tempo fica com a data nova. */
+    suspend fun restoreHistory(dates: Map<Long, Long>) = io {
+        beginTransaction()
+        try {
+            dates.forEach { (id, at) ->
+                update("chapter", ContentValues().apply { put("last_read", at) }, "id = ? AND last_read = 0", arrayOf(id.toString()))
+            }
+            setTransactionSuccessful()
+        } finally {
+            endTransaction()
+        }
         changed()
     }
 

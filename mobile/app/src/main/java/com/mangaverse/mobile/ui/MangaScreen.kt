@@ -1,5 +1,17 @@
 package com.mangaverse.mobile.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.Block
@@ -93,7 +105,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -201,6 +212,11 @@ fun MangaScreen(mangaId: Long, handle: SavedStateHandle) {
     }
     val searching = chapterQuery.isNotBlank()
     val listState = rememberLazyListState()
+    // o cabeçalho encolhe com a rolagem; lido só no desenho, para rolar sem refazer a tela
+    val collapse = remember(listState) { { headerCollapse(listState) } }
+    // página que abre já rolada: a capa não tem para onde voar
+    LaunchedEffect(Unit) { if (listState.firstVisibleItemIndex > 0) nav.flight.abandon() }
+    DisposableEffect(Unit) { onDispose { nav.flight.cancel() } }
     // posição do cabeçalho "N capítulo(s)": os itens antes dele variam (aviso, erro, carregando…)
     val chaptersHeadIndex = 3 + listOf(externals.isNotEmpty(), source == null, refreshing, error != null).count { it }
     // ao digitar na busca de capítulo, sobe a lista até ela para os resultados aparecerem acima do teclado
@@ -259,7 +275,7 @@ fun MangaScreen(mangaId: Long, handle: SavedStateHandle) {
             } else {
                 TopAppBar(
                     navigationIcon = { IconButton({ nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
-                    title = { Text(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp) },
+                    title = { CompactHeader(m, collapse) },
                     actions = {
                         if (source is HttpSource) IconButton({
                             val url = runCatching { source.getMangaUrl(m.toSManga()) }.getOrDefault(source.baseUrl)
@@ -288,7 +304,7 @@ fun MangaScreen(mangaId: Long, handle: SavedStateHandle) {
     ) { pad ->
         // imePadding: com o teclado aberto (busca de capítulo), a lista encolhe e o campo e os resultados ficam visíveis
         LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "header") { Header(m, source?.name ?: app.extensions.sourceName(m.source), source?.lang, forecast, onCoverClick = { coverOpen = true }) }
+            item(key = "header") { Header(m, source?.name ?: app.extensions.sourceName(m.source), source?.lang, forecast, collapse, onCoverClick = { coverOpen = true }) }
             item(key = "actions") {
                 Actions(
                     m, ordered,
@@ -385,24 +401,59 @@ private fun ExternalDialog(c: Chapter, url: String, title: String, onSearch: () 
 
 private fun Set<Long>.toggle(id: Long) = if (id in this) this - id else this + id
 
+/** 0 com o cabeçalho inteiro à vista, 1 quando ele já saiu da tela. */
+private fun headerCollapse(list: LazyListState): Float {
+    if (list.firstVisibleItemIndex > 0) return 1f
+    val height = list.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: return 0f
+    return (list.firstVisibleItemScrollOffset / (height * .8f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+}
+
+/** Na barra de cima, depois que o cabeçalho encolhe: capa pequena e título. */
 @Composable
-private fun Header(m: Manga, sourceName: String, lang: String?, forecast: ReleaseForecast.Result?, onCoverClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Surface2, Canvas))))
+private fun CompactHeader(m: Manga, collapse: () -> Float) {
+    Row(
+        Modifier.graphicsLayer {
+            val shown = ((collapse() - .55f) / .45f).coerceIn(0f, 1f)
+            alpha = shown
+            if (!Motion.reduced) translationY = (1f - shown) * 14.dp.toPx()
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!m.thumbnailUrl.isNullOrBlank()) Cover(m.source, m.thumbnailUrl, Modifier.width(28.dp))
+        Text(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+@Composable
+private fun Header(m: Manga, sourceName: String, lang: String?, forecast: ReleaseForecast.Result?, collapse: () -> Float, onCoverClick: () -> Unit) {
+    val flight = LocalNav.current.flight
+    var loaded by remember(m.thumbnailUrl) { mutableStateOf(false) }
+    val tint by animateColorAsState(rememberCoverColor(m.source, m.thumbnailUrl, loaded) ?: Surface2, Motion.ease(Motion.TINT), label = "Cor da capa")
+    Box(Modifier.fillMaxWidth().drawBehind { drawRect(Brush.verticalGradient(listOf(tint, Canvas))) }) {
         Row(Modifier.padding(16.dp)) {
             val hasCover = !m.thumbnailUrl.isNullOrBlank()
             // toque na capa: abre em tela cheia
-            Box(Modifier.width(112.dp).clip(RoundedCornerShape(5.dp)).then(
-                if (hasCover) Modifier.coverTap(onCoverClick) else Modifier,
-            )) {
-                Cover(m.source, m.thumbnailUrl, Modifier.fillMaxWidth())
+            Box(
+                Modifier.width(112.dp).onGloballyPositioned { if (flight.trip != null) flight.land(it) }
+                    .graphicsLayer {
+                        alpha = if (hasCover && flight.hidesHeader) 0f else 1f
+                        if (Motion.reduced) return@graphicsLayer
+                        // encolhe na direção da barra, onde a capa pequena aparece
+                        val c = collapse()
+                        transformOrigin = TransformOrigin(.3f, 1f)
+                        scaleX = 1f - .45f * c
+                        scaleY = scaleX
+                    }
+                    .then(if (hasCover) Modifier.coverTap(onCoverClick) else Modifier),
+            ) {
+                Cover(m.source, m.thumbnailUrl, Modifier.fillMaxWidth()) { loaded = true }
                 if (hasCover) Icon(
                     Icons.Default.ZoomIn, "Ver a capa", tint = Color.White,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(50))
                         .background(Color.Black.copy(alpha = .55f)).padding(4.dp).size(16.dp),
                 )
             }
-            Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(start = 14.dp).weight(1f).graphicsLayer { alpha = 1f - collapse() * .8f }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(m.title, fontFamily = DisplayFace, fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 26.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 val people = listOfNotNull(m.author, m.artist?.takeIf { it != m.author }).filter { it.isNotBlank() }
                 if (people.isNotEmpty()) Text(people.joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 2)
@@ -414,22 +465,33 @@ private fun Header(m: Manga, sourceName: String, lang: String?, forecast: Releas
     }
 }
 
+/** Por onde continuar: o capítulo lido mais recentemente se não terminou; senão, o primeiro não lido depois dele. */
+internal fun resumeChapter(ordered: List<Chapter>): Chapter? {
+    val last = ordered.filter { it.lastRead > 0 }.maxByOrNull { it.lastRead }
+    return when {
+        last != null && !last.read -> last
+        last != null -> ordered.drop(ordered.indexOf(last) + 1).firstOrNull { !it.read } ?: ordered.firstOrNull { !it.read }
+        else -> ordered.firstOrNull { !it.read }
+    }
+}
+
 @Composable
 private fun Actions(m: Manga, ordered: List<Chapter>, onFavorite: () -> Unit, onRead: (Chapter) -> Unit) {
-    // continua no capítulo lido mais recentemente se não terminou; senão, o primeiro não lido depois dele
-    val resume = remember(ordered) {
-        val last = ordered.filter { it.lastRead > 0 }.maxByOrNull { it.lastRead }
-        when {
-            last != null && !last.read -> last
-            last != null -> ordered.drop(ordered.indexOf(last) + 1).firstOrNull { !it.read } ?: ordered.firstOrNull { !it.read }
-            else -> ordered.firstOrNull { !it.read }
-        }
-    }
+    val resume = remember(ordered) { resumeChapter(ordered) }
+    val scope = rememberCoroutineScope()
+    // só o toque em "Adicionar" solta os pontos: abrir a página ou tirar da biblioteca, não
+    val burst = remember { Animatable(1f) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(onFavorite, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) {
+        OutlinedButton({
+            if (!m.favorite && !Motion.reduced) scope.launch { burst.snapTo(0f); burst.animateTo(1f, Motion.linear(Motion.SPOTLIGHT)) }
+            onFavorite()
+        }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) {
             AnimatedContent(
-                m.favorite,
-                transitionSpec = { (scaleIn(spring(.52f, 480f), initialScale = .45f) + fadeIn()) togetherWith fadeOut() },
+                m.favorite, Modifier.favoriteDots({ burst.value }, AccentLight),
+                transitionSpec = {
+                    val enter = if (targetState) scaleIn(Motion.Favorite(), initialScale = .45f) + fadeIn(Motion.fade()) else fadeIn(Motion.fade())
+                    (enter togetherWith fadeOut(Motion.fade())).using(SizeTransform(clip = false))
+                },
                 label = "Favorito",
             ) { favorite ->
                 Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null,
@@ -539,18 +601,50 @@ private fun ChapterRow(
             )
             if (info.isNotEmpty()) Text(info.joinToString(" · "), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        when {
-            external != null -> Icon(Icons.Default.Block, "Não abre no app: procure em outra fonte", tint = Color(0xFFF59E0B), modifier = Modifier.padding(12.dp).size(20.dp))
-            downloaded -> IconButton(onDelete) { Icon(Icons.Default.CheckCircle, "Baixado (toque para apagar)", tint = AccentLight) }
-            task?.state == DownloadTask.State.ERROR -> IconButton(onRetry) { Icon(Icons.Default.ErrorOutline, "Falhou: ${task.error} (toque para tentar de novo)", tint = Color(0xFFF87171)) }
-            task != null -> IconButton(onCancel) {
-                if (task.state == DownloadTask.State.RUNNING && task.total > 0) {
-                    CircularProgressIndicator({ task.done.toFloat() / task.total }, Modifier.size(22.dp), color = AccentLight, strokeWidth = 2.dp)
-                } else {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = Muted, strokeWidth = 2.dp)
-                }
+        if (external != null) Icon(Icons.Default.Block, "Não abre no app: procure em outra fonte", tint = Color(0xFFF59E0B), modifier = Modifier.padding(12.dp).size(20.dp))
+        else DownloadButton(downloaded, task, onDownload, onCancel, onRetry, onDelete)
+    }
+}
+
+private enum class DownloadStep { NONE, WAITING, RUNNING, ERROR, DONE }
+
+/** Baixar → anel com o progresso → check. O botão é sempre o mesmo, então o foco não se perde no caminho. */
+@Composable
+private fun DownloadButton(
+    downloaded: Boolean, task: DownloadTask?, onDownload: () -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onDelete: () -> Unit,
+) {
+    val step = when {
+        downloaded -> DownloadStep.DONE
+        task == null -> DownloadStep.NONE
+        task.state == DownloadTask.State.ERROR -> DownloadStep.ERROR
+        task.state == DownloadTask.State.RUNNING && task.total > 0 -> DownloadStep.RUNNING
+        else -> DownloadStep.WAITING
+    }
+    val done by animateFloatAsState(if (step == DownloadStep.RUNNING) task!!.done.toFloat() / task.total else if (step == DownloadStep.DONE) 1f else 0f, Motion.ease(Motion.SCREEN), label = "Baixado")
+    IconButton({
+        when (step) {
+            DownloadStep.NONE -> onDownload()
+            DownloadStep.WAITING, DownloadStep.RUNNING -> onCancel()
+            DownloadStep.ERROR -> onRetry()
+            DownloadStep.DONE -> onDelete()
+        }
+    }) {
+        AnimatedContent(
+            step,
+            transitionSpec = {
+                val enter = if (targetState == DownloadStep.DONE) scaleIn(Motion.Badge(), initialScale = .3f) + fadeIn(Motion.fade())
+                else scaleIn(Motion.ease(Motion.RING), initialScale = .6f) + fadeIn(Motion.fade(Motion.RING))
+                (enter togetherWith fadeOut(Motion.fade())).using(SizeTransform(clip = false))
+            },
+            contentAlignment = Alignment.Center, label = "Download",
+        ) { s ->
+            when (s) {
+                DownloadStep.NONE -> Icon(Icons.Outlined.DownloadForOffline, "Baixar", tint = Muted)
+                DownloadStep.WAITING -> CircularProgressIndicator(Modifier.size(22.dp).semantics { contentDescription = "Na fila (toque para cancelar)" }, color = Muted, strokeWidth = 2.dp)
+                DownloadStep.RUNNING -> CircularProgressIndicator({ done }, Modifier.size(22.dp).semantics { contentDescription = "Baixando (toque para cancelar)" }, color = AccentLight, strokeWidth = 2.dp)
+                DownloadStep.ERROR -> Icon(Icons.Default.ErrorOutline, "Falhou: ${task?.error} (toque para tentar de novo)", tint = Color(0xFFF87171))
+                DownloadStep.DONE -> Icon(Icons.Default.CheckCircle, "Baixado (toque para apagar)", tint = AccentLight)
             }
-            else -> IconButton(onDownload) { Icon(Icons.Outlined.DownloadForOffline, "Baixar", tint = Muted) }
         }
     }
 }

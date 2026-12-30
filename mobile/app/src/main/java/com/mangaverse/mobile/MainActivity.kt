@@ -1,7 +1,9 @@
 package com.mangaverse.mobile
 
+import com.mangaverse.mobile.ui.MotionHost
+import com.mangaverse.mobile.ui.Motion
+import android.provider.Settings
 import android.Manifest
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -76,12 +78,12 @@ class MainActivity : ComponentActivity() {
                 val nav = remember(controller) { Nav(controller) }
                 CompositionLocalProvider(LocalNav provides nav) {
                     val long = { name: String -> navArgument(name) { type = NavType.LongType } }
-                    NavHost(
+                    MotionHost(nav) { NavHost(
                         controller, startDestination = "home",
-                        enterTransition = { fadeIn(tween(200)) + slideInHorizontally(tween(250)) { it / 7 } },
-                        exitTransition = { fadeOut(tween(130)) + slideOutHorizontally(tween(200)) { -it / 16 } },
-                        popEnterTransition = { fadeIn(tween(170)) + slideInHorizontally(tween(220)) { -it / 16 } },
-                        popExitTransition = { fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { it / 7 } },
+                        enterTransition = { fadeIn(Motion.fade(Motion.SCREEN)) + slideInHorizontally(Motion.ease(Motion.SCREEN)) { it / 7 } },
+                        exitTransition = { fadeOut(Motion.fade()) + slideOutHorizontally(Motion.ease(Motion.SCREEN)) { -it / 16 } },
+                        popEnterTransition = { fadeIn(Motion.fade(Motion.SCREEN)) + slideInHorizontally(Motion.ease(Motion.SCREEN)) { -it / 16 } },
+                        popExitTransition = { fadeOut(Motion.fade()) + slideOutHorizontally(Motion.ease(Motion.SCREEN)) { it / 7 } },
                     ) {
                         composable("home") { HomeScreen() }
                         composable("manga/{id}", listOf(long("id"))) { MangaScreen(it.arguments!!.getLong("id"), it.savedStateHandle) }
@@ -124,7 +126,7 @@ class MainActivity : ComponentActivity() {
                                 onChapterShown = { id -> controller.previousBackStackEntry?.savedStateHandle?.set(LAST_CHAPTER, id) },
                             )
                         }
-                    }
+                    } }
                     UpdatePrompt()
                     // primeira abertura: boas-vindas e o guia do app (fica também no Nori do Início e em Ajustes → Guia do app)
                     var welcome by rememberSaveable { mutableStateOf(savedInstanceState == null && GuidePrefs.takeFirstOpen(this@MainActivity)) }
@@ -147,6 +149,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Android → Acessibilidade → Remover animações (ou a escala de animação em 0)
+        Motion.reduced = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         // celulares que barram o trabalho em segundo plano: procura capítulos novos ao abrir, se já passou da hora
         app.notifications.checkNow(force = false)
         // avisos que ficaram para trás numa procura interrompida

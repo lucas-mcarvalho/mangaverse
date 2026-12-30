@@ -182,7 +182,7 @@ private fun SearchProgress(s: SourceHunter.SearchState) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (s.running) {
-                CircularProgressIndicator(Modifier.size(14.dp), color = AccentLight, strokeWidth = 2.dp)
+                SwayingNori(Pose.SEARCH, Modifier.size(44.dp))
                 Spacer(Modifier.width(8.dp))
             }
             Text(status, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)

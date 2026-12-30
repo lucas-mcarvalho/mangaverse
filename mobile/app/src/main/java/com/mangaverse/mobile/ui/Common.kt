@@ -1,5 +1,18 @@
 package com.mangaverse.mobile.ui
 
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -103,7 +116,7 @@ fun ErrorBox(message: String, modifier: Modifier = Modifier, onRetry: (() -> Uni
 }
 
 @Composable
-fun Cover(sourceId: Long, url: String?, modifier: Modifier = Modifier) {
+fun Cover(sourceId: Long, url: String?, modifier: Modifier = Modifier, onLoaded: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(5.dp)
     val context = androidx.compose.ui.platform.LocalContext.current
     Box(modifier.aspectRatio(2f / 3f).clip(shape).background(Surface2).border(1.dp, Color.White.copy(.12f), shape), contentAlignment = Alignment.Center) {
@@ -112,39 +125,106 @@ fun Cover(sourceId: Long, url: String?, modifier: Modifier = Modifier) {
             val request = remember(context, sourceId, url) {
                 ImageRequest.Builder(context).data(CoverModel(sourceId, url)).crossfade(180).build()
             }
-            AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = onLoaded?.let { done -> { done() } })
         }
     }
 }
 
-/** Capa com título, usada nas grades e fileiras. */
+/**
+ * Capa com título, usada nas grades e fileiras; abre a página do título, e a capa voa até o cabeçalho dela. [coverModifier]
+ * e [textAlpha] servem à troca entre grade e lista. [onContinue]: atalho que sobe na capa com o mouse parado.
+ */
 @Composable
 fun TitleCard(
     title: String, sourceId: Long, cover: String?, subtitle: String? = null, progress: Float? = null, badge: String? = null,
-    width: Dp? = null, onClick: () -> Unit,
+    width: Dp? = null, modifier: Modifier = Modifier, coverModifier: Modifier = Modifier, textAlpha: () -> Float = { 1f },
+    onContinue: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
-    Column((if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clip(RoundedCornerShape(5.dp)).coverTap(onClick)) {
-        Box {
-            Cover(sourceId, cover, Modifier.fillMaxWidth())
-            if (badge != null) {
-                Text(
-                    badge, color = Canvas, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(3.dp)).background(AccentLight).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            if (progress != null && progress > 0f) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))))
-                val fraction by animateFloatAsState(progress.coerceIn(0f, 1f), label = "Leitura")
-                LinearProgressIndicator(
-                    progress = { fraction }, color = AccentLight, trackColor = Color.White.copy(alpha = .2f),
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
-                )
+    val tap = flyingTap(sourceId, cover, onClick)
+    Column(modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).coverTap(tap.onClick)) {
+        TitleCover(title, sourceId, cover, progress, badge, tap.place(Modifier.fillMaxWidth()).then(coverModifier), onContinue)
+        Column(Modifier.graphicsLayer { alpha = textAlpha() }) {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp))
+            if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = Muted, modifier = Modifier.padding(horizontal = 2.dp))
+            Spacer(Modifier.size(4.dp))
+        }
+    }
+}
+
+/** O mesmo título em uma linha, para a biblioteca em lista. */
+@Composable
+fun TitleLine(
+    title: String, sourceId: Long, cover: String?, subtitle: String? = null, progress: Float? = null, badge: String? = null,
+    coverModifier: Modifier = Modifier, textAlpha: () -> Float = { 1f }, onContinue: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    val tap = flyingTap(sourceId, cover, onClick)
+    Row(Modifier.fillMaxWidth().coverTap(tap.onClick).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        TitleCover(title, sourceId, cover, null, null, tap.place(Modifier.width(56.dp)).then(coverModifier), null)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp).graphicsLayer { alpha = textAlpha() }) {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+            if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Muted, modifier = Modifier.padding(top = 2.dp))
+            if (progress != null && progress > 0f) ReadingBar(progress, Modifier.padding(top = 6.dp))
+        }
+        if (badge != null) NewBadge(badge, "$sourceId:$title", Modifier.graphicsLayer { alpha = textAlpha() })
+        if (onContinue != null) IconButton(onContinue) { Icon(Icons.Default.PlayArrow, "Continuar a ler $title", tint = AccentLight) }
+    }
+}
+
+/** Toque que solta a capa para o voo; [place] marca onde ela está. */
+private class FlyingTap(private val spot: Array<LayoutCoordinates?>, val onClick: () -> Unit) {
+    fun place(modifier: Modifier) = modifier.onPlaced { spot[0] = it }
+}
+
+@Composable
+private fun flyingTap(sourceId: Long, cover: String?, onClick: () -> Unit): FlyingTap {
+    val nav = LocalNav.current
+    val spot = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    return FlyingTap(spot) { nav.flight.depart(sourceId, cover, spot[0]); onClick() }
+}
+
+@Composable
+private fun TitleCover(title: String, sourceId: Long, cover: String?, progress: Float?, badge: String?, modifier: Modifier, onContinue: (() -> Unit)?) {
+    val tilt = remember { Tilt() }
+    Box(modifier.tilt(tilt)) {
+        Cover(sourceId, cover, Modifier.fillMaxWidth())
+        if (progress != null && progress > 0f) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))))
+            ReadingBar(progress, Modifier.align(Alignment.BottomCenter).padding(6.dp))
+        }
+        if (badge != null) NewBadge(badge, "$sourceId:$title", Modifier.align(Alignment.TopEnd).padding(6.dp))
+        if (onContinue != null) Box(Modifier.matchParentSize().clip(RoundedCornerShape(5.dp)), contentAlignment = Alignment.BottomCenter) {
+            AnimatedVisibility(
+                tilt.idle,
+                enter = fadeIn(Motion.fade(Motion.SHORTCUT)) + slideInVertically(Motion.ease(Motion.SHORTCUT)) { it },
+                exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.ease(Motion.SHORTCUT)) { it },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().background(Accent).clickable(onClick = onContinue).padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.PlayArrow, null, Modifier.size(16.dp), tint = Color.White)
+                    Text(" Continuar", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp))
-        if (subtitle != null) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = Muted, modifier = Modifier.padding(horizontal = 2.dp))
-        Spacer(Modifier.size(4.dp))
     }
+}
+
+@Composable
+private fun NewBadge(badge: String, id: String, modifier: Modifier) {
+    Text(
+        badge, color = Canvas, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        modifier = modifier.popOnce(id, badge).clip(RoundedCornerShape(3.dp)).background(AccentLight).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun ReadingBar(progress: Float, modifier: Modifier) {
+    val fraction by animateFloatAsState(progress.coerceIn(0f, 1f), Motion.ease(Motion.SCREEN), label = "Leitura")
+    LinearProgressIndicator(
+        progress = { fraction }, color = AccentLight, trackColor = Color.White.copy(alpha = .2f),
+        modifier = modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+    )
 }
 
 @Composable

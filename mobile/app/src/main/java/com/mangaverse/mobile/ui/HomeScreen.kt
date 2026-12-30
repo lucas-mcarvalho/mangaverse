@@ -1,5 +1,17 @@
 package com.mangaverse.mobile.ui
 
+import com.mangaverse.mobile.App
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Add
 import com.mangaverse.mobile.data.readingOrder
@@ -24,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,8 +63,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -69,7 +78,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -118,17 +126,18 @@ fun HomeScreen() {
 
     Scaffold(
         bottomBar = {
-            val position by animateFloatAsState(tab.ordinal.toFloat(), spring(.85f, 480f), label = "Aba ativa")
+            val active = rememberStretch(tab.ordinal)
             NavigationBar(
                 containerColor = Surface1, tonalElevation = 0.dp,
                 modifier = Modifier.drawWithContent {
                     drawContent()
-                    val x = size.width * (position + .5f) / Tab.entries.size
-                    drawLine(AccentLight, Offset(x - 14.dp.toPx(), 2.dp.toPx()), Offset(x + 14.dp.toPx(), 2.dp.toPx()), 3.dp.toPx())
+                    val step = size.width / Tab.entries.size
+                    val y = 2.dp.toPx()
+                    drawLine(AccentLight, Offset(step * (active.start.value + .5f) - 14.dp.toPx(), y), Offset(step * (active.end.value + .5f) + 14.dp.toPx(), y), 3.dp.toPx())
                 },
             ) {
                 Tab.entries.forEach { t ->
-                    val lift by animateFloatAsState(if (t == tab) 1f else 0f, spring(.65f, 500f), label = "Ícone")
+                    val lift by animateFloatAsState(if (t == tab) 1f else 0f, Motion.TabFront(), label = "Ícone")
                     NavigationBarItem(
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = AccentLight, selectedTextColor = AccentLight,
@@ -146,7 +155,7 @@ fun HomeScreen() {
                                         Tab.BROWSE -> Icons.Default.Explore
                                     },
                                     null, Modifier.graphicsLayer {
-                                        translationY = -lift * 2.dp.toPx()
+                                        translationY = -lift * 3.dp.toPx()
                                         scaleX = 1f + lift * .1f
                                         scaleY = scaleX
                                     },
@@ -163,8 +172,8 @@ fun HomeScreen() {
             modifier = Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize(),
             transitionSpec = {
                 val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { direction * it / 10 }) togetherWith
-                    (fadeOut(tween(110)) + slideOutHorizontally(tween(160)) { -direction * it / 14 })
+                (fadeIn(Motion.fade(Motion.SCREEN)) + slideInHorizontally(Motion.ease(Motion.SCREEN)) { direction * it / 10 }) togetherWith
+                    (fadeOut(Motion.fade()) + slideOutHorizontally(Motion.ease(Motion.SCREEN)) { -direction * it / 14 })
             },
             label = "Troca de aba",
         ) { visibleTab ->
@@ -208,6 +217,27 @@ private fun LibraryTab(queueSize: Int) {
     var sort by rememberSaveable { mutableStateOf(LibrarySort.LAST_READ) }
     var updating by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
+    val prefs = remember { CatalogPrefs(app) }
+    var asList by remember { mutableStateOf(prefs.libraryAsList) }
+    val shift = remember { CoverShift() }
+    // a grade e a lista têm cada uma a sua rolagem; a troca começa no mesmo título
+    val top = remember { intArrayOf(0) }
+    val grid = rememberSaveable(asList, saver = LazyGridState.Saver) { LazyGridState(top[0]) }
+    var switching by remember { mutableStateOf(false) }
+    LaunchedEffect(asList) {
+        if (!switching) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        shift.settle()
+        switching = false
+    }
+    fun toggleLayout() {
+        shift.capture()
+        top[0] = grid.firstVisibleItemIndex
+        switching = true
+        asList = !asList
+        prefs.libraryAsList = asList
+    }
 
     fun update() {
         if (updating) return
@@ -244,6 +274,7 @@ private fun LibraryTab(queueSize: Int) {
                     IconButton({ searching = !searching; if (!searching) filter = "" }) {
                         Icon(if (searching) Icons.Default.Close else Icons.Default.Search, "Filtrar")
                     }
+                    IconButton(::toggleLayout) { Icon(if (asList) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList, if (asList) "Ver em grade" else "Ver em lista") }
                     IconButton(::update, enabled = !updating) { Icon(Icons.Default.Refresh, "Procurar capítulos novos") }
                     DownloadsAction(queueSize)
                 },
@@ -266,31 +297,50 @@ private fun LibraryTab(queueSize: Int) {
                         LibrarySort.entries.forEach { s -> Pill(s.label, sort == s) { sort = s } }
                     }
                     val shown = remember(list, filter, sort) { sortLibrary(list, filter, sort) }
-                    if (shown.isEmpty()) {
-                        EmptyState("Nenhum título encontrado", "Tente outro título ou procure pelo nome do autor.") {
-                            TextButton({ filter = "" }) { Text("Limpar filtro") }
-                        }
-                    } else PullToRefreshBox(updating, ::update, Modifier.fillMaxSize()) {
-                        LazyVerticalGrid(
-                            GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(shown, key = { it.manga.id }) { item ->
-                                Box(Modifier.animateItem()) {
-                                    TitleCard(
-                                        item.manga.title, item.manga.source, item.manga.thumbnailUrl,
-                                        subtitle = if (item.total == 0) "Sem capítulos" else "${item.read}/${item.total} lidos",
-                                        progress = if (item.total > 0) item.read.toFloat() / item.total else null,
-                                        badge = item.unread.takeIf { it > 0 }?.toString(),
-                                    ) { nav.manga(item.manga.id) }
+                    val card = @Composable { item: LibraryManga, shifted: Shifted ->
+                        val subtitle = if (item.total == 0) "Sem capítulos" else "${item.read}/${item.total} lidos"
+                        val read = if (item.total > 0) item.read.toFloat() / item.total else null
+                        val badge = item.unread.takeIf { it > 0 }?.toString()
+                        val onContinue: (() -> Unit)? = if (item.unread > 0) ({ scope.launch { continueReading(app, nav, item.manga.id) } }) else null
+                        if (asList) TitleLine(item.manga.title, item.manga.source, item.manga.thumbnailUrl, subtitle, read, badge, shifted.cover, shifted.rest, onContinue) { nav.manga(item.manga.id) }
+                        else TitleCard(
+                            item.manga.title, item.manga.source, item.manga.thumbnailUrl, subtitle, read, badge,
+                            coverModifier = shifted.cover, textAlpha = shifted.rest, onContinue = onContinue,
+                        ) { nav.manga(item.manga.id) }
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        if (shown.isEmpty()) {
+                            EmptyState("Nenhum título encontrado", "Tente outro título ou procure pelo nome do autor.") {
+                                TextButton({ filter = "" }) { Text("Limpar filtro") }
+                            }
+                        } else NoriRefresh(updating, ::update, Modifier.fillMaxSize()) {
+                            key(asList) {
+                                LazyVerticalGrid(
+                                    if (asList) GridCells.Adaptive(330.dp) else GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), state = grid, contentPadding = PaddingValues(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    itemsIndexed(shown, key = { _, it -> it.manga.id }) { i, item ->
+                                        // quem sai encolhe por conta própria (LeavingItems)
+                                        Box(Modifier.animateItem(Motion.fade(Motion.EXIT), Motion.Reorder(), null)) {
+                                            card(item, rememberShifted(shift, item.manga.id, i - top[0], switching))
+                                        }
+                                    }
                                 }
                             }
                         }
+                        val still = remember { Shifted(Modifier) { 1f } }
+                        LeavingItems(shown, { it.manga.id }, grid) { card(it, still) }
                     }
                 }
             }
         }
     }
+}
+
+/** Abre o leitor de onde a pessoa parou no título. */
+internal suspend fun continueReading(app: App, nav: Nav, mangaId: Long) {
+    val next = resumeChapter(readingOrder(app.db.chapters(mangaId)))
+    if (next != null) nav.read(next.id) else nav.manga(mangaId)
 }
 
 /** Aviso na biblioteca quando o Android está barrando as notificações de capítulo novo. */
@@ -343,6 +393,19 @@ private fun HistoryTab() {
         val next = ordered.drop(i + 1).firstOrNull { !it.read } ?: ordered.getOrNull(i + 1)
         if (next != null) nav.read(next.id) else nav.manga(h.manga.id)
     }
+    // o que saiu nos últimos segundos, com as datas de leitura para desfazer
+    var removed by remember { mutableStateOf(emptyMap<Long, Long>()) }
+    var titles by remember { mutableStateOf(emptyList<String>()) }
+    var undoKey by remember { mutableIntStateOf(0) }
+    fun forget() { removed = emptyMap(); titles = emptyList() }
+    fun remove(h: HistoryItem) = scope.launch {
+        val dates = app.db.clearHistory(h.manga.id)
+        if (dates.isEmpty()) return@launch
+        removed = removed + dates
+        titles = titles + h.manga.title
+        undoKey++
+    }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("Histórico", fontWeight = FontWeight.Bold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas))
         val list = items ?: return@Column
@@ -351,17 +414,33 @@ private fun HistoryTab() {
             return@Column
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
-            item(key = "now") {
-                val h = list.first()
-                ReadingNow(h, onResume = { resume(h) }, onOpen = { nav.manga(h.manga.id) }, onFavorite = { scope.launch { app.db.setFavorite(h.manga.id, true) } }, onRemove = { scope.launch { app.db.clearHistory(h.manga.id) } })
+            val first = list.first()
+            item(key = "now-${first.manga.id}") {
+                SwipeToRemove({ remove(first) }, moving()) {
+                    ReadingNow(first, onResume = { resume(first) }, onOpen = { nav.manga(first.manga.id) }, onFavorite = { scope.launch { app.db.setFavorite(first.manga.id, true) } }, onRemove = { remove(first) })
+                }
             }
-            if (list.size > 1) item(key = "others") { Text("Lidos antes", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)) }
+            if (list.size > 1) item(key = "others") { Text("Lidos antes", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = moving().padding(start = 16.dp, top = 8.dp, bottom = 4.dp)) }
             items(list.drop(1), key = { it.manga.id }) { h ->
-                HistoryRow(h, onOpen = { nav.manga(h.manga.id) }, onResume = { resume(h) }, onRemove = { scope.launch { app.db.clearHistory(h.manga.id) } })
+                SwipeToRemove({ remove(h) }, moving()) {
+                    HistoryRow(h, onOpen = { nav.manga(h.manga.id) }, onResume = { resume(h) }, onRemove = { remove(h) })
+                }
             }
         }
     }
+    AnimatedVisibility(
+        titles.isNotEmpty(), Modifier.align(Alignment.BottomCenter),
+        enter = fadeIn(Motion.fade()) + slideInVertically(Motion.ease(Motion.SCREEN)) { it / 2 }, exit = fadeOut(Motion.fade()),
+    ) {
+        val shown = remember { mutableStateOf("") }
+        if (titles.isNotEmpty()) shown.value = if (titles.size == 1) "“${titles.first()}” saiu do histórico" else "${titles.size} títulos saíram do histórico"
+        UndoBar(undoKey, shown.value, onUndo = { val dates = removed; forget(); scope.launch { app.db.restoreHistory(dates) } }, onDone = ::forget)
+    }
+    }
 }
+
+/** Os itens que ficam deslizam para o lugar novo; o que sai já foi embora com o dedo. */
+private fun LazyItemScope.moving() = Modifier.animateItem(Motion.fade(), Motion.Reorder(), Motion.fade(Motion.EXIT))
 
 private fun HistoryItem.state(): String? = when {
     chapter.read -> "Capítulo terminado"
