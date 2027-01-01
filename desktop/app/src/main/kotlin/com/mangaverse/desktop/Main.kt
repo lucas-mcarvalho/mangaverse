@@ -6,17 +6,20 @@ import kotlin.concurrent.thread
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.CompletableFuture
 import java.awt.EventQueue
+import com.mangaverse.mobile.ui.Canvas
 import com.mangaverse.mobile.ui.OpeningGround
 import com.mangaverse.mobile.ui.Opening
 import com.mangaverse.mobile.ui.LocalOpening
 import com.mangaverse.desktop.ui.desktopOpening
 import com.mangaverse.desktop.ui.FlightOpening
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.Box
 import com.mangaverse.mobile.ui.MotionHost
 import com.mangaverse.mobile.ui.Motion
 import com.mangaverse.desktop.ui.animationsOff
+import com.mangaverse.desktop.ui.TitleBarColor
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.activity.compose.BackStack
 import androidx.compose.foundation.layout.Row
@@ -210,6 +213,7 @@ fun main() {
                     AWTEventListener { ev -> if (ev is MouseEvent && ev.id == MouseEvent.MOUSE_PRESSED && ev.button == 4) back() }, AWTEvent.MOUSE_EVENT_MASK,
                 )
             }
+            TitleBarColor(window, if (opening.done) Canvas else OpeningGround, Color.White)
             LaunchedEffect(toFront) { if (toFront > 0) { state.isMinimized = false; window.toFront(); window.requestFocus() } }
             // a cor do app desde o primeiro instante, sem clarão
             remember { java.awt.Color(OpeningGround.toArgb()).let { window.background = it; window.contentPane.background = it } }

@@ -36,6 +36,12 @@ import kotlinx.coroutines.launch
 /** Novidades da versão para PC (tem numeração própria). A cada versão, acrescentar a nova no começo da lista. */
 val DESKTOP_VERSIONS = listOf(
     VersionNotes(
+        "1.2.1",
+        listOf(
+            "A barra de cima da janela fica escura, na cor do fundo do app, em vez de branca.",
+        ),
+    ),
+    VersionNotes(
         "1.2.0",
         listOf(
             "Dá para desligar o efeito de virar a página: nos ajustes do leitor, em “Efeito ao virar a página”, escolha Sem efeito.",
